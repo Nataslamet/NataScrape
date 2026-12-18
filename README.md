@@ -15,7 +15,7 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.1.8 (versionCode 12)
+- Package: `com.nata.scraper`, versi 1.1.9 (versionCode 13)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±65 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -56,7 +56,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
    Izin notifikasi ditolak pun download tetap jalan. Untuk
    carousel/slide foto ada tombol **Unduh semua foto (N)**: semua
    foto diunduh berurutan ke `Pictures/NataScrape` dengan nama
-   berurutan (`@username_judul_1.jpg`, `@username_judul_2.jpg`, dst), progres per foto
+   berurutan (`username_judul_1_NataScrape.jpg`, `username_judul_2_NataScrape.jpg`, dst), progres per foto
    plus ringkasan sukses/gagal; satu foto gagal tidak menghentikan
    sisanya. Thumbnail di kartu hasil mengikuti foto yang dipilih,
    dan label foto menyertakan ukuran file bila terdeteksi dari
@@ -68,10 +68,12 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 5. **Penyimpanan** — video ke `Movies/NataScrape`, audio ke
    `Music/NataScrape`, foto ke `Pictures/NataScrape` (MediaStore di
    Android 10+, tanpa izin storage). Nama file diawali username
-   pembuatnya: `@username_judul.ext` (unduh semua foto berurutan
-   `@username_judul_1.jpg`, `_2.jpg`, dst; username disanitasi dan
-   panjang total dibatasi; kalau username tidak diketahui, nama file
-   kembali ke judul saja). Duplikat otomatis diberi nomor.
+   pembuatnya dan diakhiri `_NataScrape`: `username_judul_NataScrape.ext`
+   (unduh semua foto berurutan `username_judul_1_NataScrape.jpg`,
+   `_2_NataScrape.jpg`, dst; username disanitasi, panjang total
+   dibatasi, dan akhiran tidak pernah terpotong; kalau username tidak
+   diketahui, nama file `judul_NataScrape.ext`). Duplikat otomatis
+   diberi nomor.
 6. **Riwayat Link + Riwayat Download** — link yang pernah dianalisis
    (berhasil/gagal) tersimpan persisten (platform, judul/username,
    waktu); ketuk untuk mengisi ulang kolom link dan langsung
@@ -98,7 +100,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.1.8.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.1.9.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.

@@ -261,7 +261,7 @@ public final class DownloadManager {
 
     /**
      * Unduh semua foto carousel/slide berurutan (Pictures/NataScrape,
-     * nama @username_judul_1.jpg, _2.jpg, dst). Satu foto gagal tidak
+     * nama username_judul_1_NataScrape.jpg, _2_NataScrape.jpg, dst). Satu foto gagal tidak
      * menghentikan sisanya; batal menghentikan semuanya. Ringkasan
      * sukses/gagal ditampilkan di akhir.
      */
@@ -283,10 +283,6 @@ public final class DownloadManager {
         executor.execute(new Runnable() {
             @Override
             public void run() {
-                String base = MediaSaver.fileBaseName(scraped.username,
-                        scraped.author,
-                        scraped.title.isEmpty() ? scraped.platform
-                                : scraped.title);
                 int ok = 0;
                 int failed = 0;
                 String lastLocation = "";
@@ -299,7 +295,13 @@ public final class DownloadManager {
                             "Foto " + (index + 1) + " dari " + total);
                     try {
                         MediaSaver.Result saved = downloadOne(scraped, option,
-                                base + "_" + (index + 1), new ProgressSink() {
+                                MediaSaver.fileBaseName(scraped.username,
+                                        scraped.author,
+                                        scraped.title.isEmpty()
+                                                ? scraped.platform
+                                                : scraped.title,
+                                        index + 1),
+                                new ProgressSink() {
                                     @Override
                                     public void onProgress(int percent,
                                                            String detail) {

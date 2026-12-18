@@ -157,26 +157,41 @@ public final class MediaSaver {
         return cleaned;
     }
 
+    /** Akhiran nama file hasil unduhan (permintaan Nata 18 Des 2026). */
+    static final String FILE_SUFFIX = "_NataScrape";
+
     /**
-     * Nama dasar file hasil unduhan: "@username_judul" (permintaan
-     * Nata 18 Des 2026). Username diambil dari field username hasil
-     * analisis; kalau kosong, coba ekstrak handle "@..." dari author
-     * tampilan (format "Nama (@handle)"), terakhir author apa adanya.
-     * Kalau semuanya kosong, kembali ke judul saja (format lama).
-     * Karakter "@" aman di MediaStore/nama file Android.
+     * Nama dasar file hasil unduhan: "username_judul_NataScrape"
+     * (permintaan Nata 18 Des 2026, contoh "Qwerty111_judul_NataScrape";
+     * tanpa "@" di depan mengikuti contohnya). Username diambil dari
+     * field username hasil analisis; kalau kosong, coba ekstrak handle
+     * "@..." dari author tampilan (format "Nama (@handle)"), terakhir
+     * author apa adanya. Kalau semuanya kosong: "judul_NataScrape".
+     * Judul dipotong seperlunya supaya akhiran tidak pernah terpotong.
      */
     static String fileBaseName(String username, String author, String title) {
+        return fileBaseName(username, author, title, 0);
+    }
+
+    /**
+     * Varian berurutan untuk carousel/slide: nomor disisipkan sebelum
+     * akhiran, jadi "username_judul_1_NataScrape", "_2_NataScrape", dst.
+     * index <= 0 berarti tanpa nomor.
+     */
+    static String fileBaseName(String username, String author, String title,
+                               int index) {
         String user = sanitizeUsername(username);
         if (user.isEmpty()) user = sanitizeUsername(extractHandle(author));
         if (user.isEmpty()) user = sanitizeUsername(author);
         String cleanTitle = sanitizeTitle(title);
-        if (user.isEmpty()) return cleanTitle;
-        String prefix = "@" + user + "_";
-        int maxTitle = 120 - prefix.length();
+        String prefix = user.isEmpty() ? "" : user + "_";
+        String numbered = index > 0 ? "_" + index : "";
+        int maxTitle = 120 - prefix.length() - numbered.length()
+                - FILE_SUFFIX.length();
         if (cleanTitle.length() > maxTitle) {
             cleanTitle = cleanTitle.substring(0, Math.max(1, maxTitle)).trim();
         }
-        return prefix + cleanTitle;
+        return prefix + cleanTitle + numbered + FILE_SUFFIX;
     }
 
     /** Ambil handle dari author tampilan "Nama (@handle)". */

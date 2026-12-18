@@ -843,7 +843,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.addView(historyContainer, historyParams);
 
         TextView footer = text(
-                "NataScrape v1.1.8 \u2022 tanpa iklan, tanpa login, tanpa tracking. "
+                "NataScrape v1.1.9 \u2022 tanpa iklan, tanpa login, tanpa tracking. "
                         + "Scraper bisa patah kalau platform mengubah halamannya; "
                         + "kalau error, salin log dan laporkan.",
                 12, COLOR_MUTED);
