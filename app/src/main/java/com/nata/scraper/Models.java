@@ -34,6 +34,9 @@ public final class Models {
          */
         public String compositeImageUrl = "";
         public String compositeAudioUrl = "";
+        /** Slideshow: semua URL foto (bila >1, komposit slideshow). */
+        public final java.util.List<String> compositeImageUrls =
+                new java.util.ArrayList<>();
 
         public boolean isComposite() {
             return !compositeImageUrl.isEmpty()

@@ -392,6 +392,7 @@ public final class Scrapers {
         // gerak asli. Komposit dibuat di HP (MediaCodec/MediaMuxer)
         // dan dilabeli jujur, bukan diklaim foto live.
         String firstPhoto = "";
+        java.util.List<String> photoUrls = new java.util.ArrayList<>();
         if (postImages != null) {
             for (int i = 0; i < postImages.length(); i++) {
                 JSONObject img = postImages.optJSONObject(i);
@@ -399,6 +400,7 @@ public final class Scrapers {
                         : firstUrlList(img.optJSONObject("imageURL"));
                 if (!media.isEmpty() && seen.add(media)) {
                     if (firstPhoto.isEmpty()) firstPhoto = media;
+                    photoUrls.add(media);
                     Models.MediaOption option = new Models.MediaOption(
                             "Foto diam " + (i + 1), media, Models.Kind.IMAGE,
                             extOf(media, "jpg"), false, "https://www.tiktok.com/",
@@ -414,11 +416,18 @@ public final class Scrapers {
         }
         if (photoPost && !hasLiveVideo && !firstPhoto.isEmpty()
                 && !musicUrl.isEmpty()) {
+            boolean slideshow = photoUrls.size() > 1;
             Models.MediaOption composite = new Models.MediaOption(
-                    "Foto + audio (MP4 dibuat di HP, bukan foto live gerak)",
+                    slideshow
+                            ? "Slideshow " + photoUrls.size()
+                                    + " foto + audio (MP4 dibuat di HP, "
+                                    + "bukan foto live ori)"
+                            : "Foto + audio (MP4 dibuat di HP, "
+                                    + "bukan foto live gerak)",
                     firstPhoto, Models.Kind.VIDEO, "mp4", false,
                     "https://www.tiktok.com/", successUa, successCookie);
             composite.compositeImageUrl = firstPhoto;
+            composite.compositeImageUrls.addAll(photoUrls);
             composite.compositeAudioUrl = musicUrl;
             composite.thumbnailUrl = firstPhoto;
             result.options.add(0, composite);

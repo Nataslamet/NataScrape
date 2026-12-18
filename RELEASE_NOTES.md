@@ -1,59 +1,49 @@
-# NataScrape v1.1.6
+# NataScrape v1.1.7
 
-Perbaikan komposit "Foto + audio (MP4 dibuat di HP)" yang stuck di
-30% di Galaxy A56 (laporan Nata, 18 Desember 2026, post foto live
-TikTok `vt.tiktok.com/ZSGQrVXee`).
+Slideshow foto TikTok jadi MP4, setelah riset foto live ori
+(18 Desember 2026). Nata tes link foto live di Mori hasilnya video
+3 detik, di NataScrape jadi foto biasa; dia minta yang ori.
 
-## Akar masalah yang diperbaiki
+## Riset gerak asli (terbukti dari komputer riset)
 
-- Progres tidak monoton: tahap gabung mulai di 40% lalu turun ke
-  30% (progres audio), dan selama encode tidak ada keterangan
-  tahap, jadi terlihat menggantung di satu angka.
-- Frame encoder diisi byte-per-byte (1,4 juta operasi per frame)
-  dan profil/level H.264 dipaksakan (baseline + level 3.1), yang
-  bisa membuat encoder sebagian perangkat menolak/menggantung.
-- Transcode audio bisa deadlock: menunggu buffer input encoder
-  tanpa menguras output encoder.
-- Tidak ada batas waktu: kalau encoder berhenti merespons, proses
-  menggantung selamanya dan Batal tidak selalu terasa.
+- **TikWM / FreeAPI**: post foto memberi duration/size video 0,
+  foto-foto, dan file audio (MP4 layar hitam) — bukan gerak asli.
+- **TikTokio (`tiktokio.to`)**: memberi Download Photo + MP3 dan
+  tombol **Render Video**; dari JS publik situsnya, render itu
+  mengirim foto + audio ke server convert mereka untuk digabung
+  jadi MP4. Jadi video 3 detik ala Mori adalah hasil render
+  foto + audio, bukan video gerak asli dari TikTok.
+- **TikDownloader (`tikdownloader.io`)**: 403 Cloudflare dari
+  komputer riset.
+- **Halaman web TikTok** post foto: kosong tanpa data item.
+- **API mobile TikTok** (aweme detail): balas kosong tanpa
+  signature aplikasi; bukan jalur publik, tidak dipakai.
+- Kesimpulan jujur: **video gerak foto live asli tidak tersedia**
+  dari jalur publik mana pun yang terbukti.
 
-## Yang diperbaiki
+## Yang baru
 
-- **Watchdog 20 detik** di semua loop codec: kalau tidak ada
-  kemajuan, proses gagal dengan pesan jelas menyebut tahapnya,
-  file sementara dibersihkan. Batal dicek berkala di semua tahap.
-- **Progres monoton + nama tahap**: unduh foto 5-20%, unduh audio
-  20-35%, siapkan audio 36-40%, encode 40-85% (dengan hitungan
-  frame), simpan 85-98%.
-- Encode disederhanakan: 2 fps (gambarnya diam), profil/level
-  diserahkan ke encoder perangkat, frame diisi bulk per baris
-  menghormati stride/crop, output encoder dikuras habis tiap
-  putaran, bitrate menyesuaikan resolusi.
-- Transcode audio: PCM disalin, output encoder dikuras sambil
-  menunggu input (anti-deadlock).
+- **Pilihan "Slideshow N foto + audio (MP4 dibuat di HP, bukan
+  foto live ori)"** untuk post slide TikTok banyak foto: semua
+  foto diunduh, tiap foto tampil 3 detik (letterbox ke ukuran
+  foto pertama), digabung audio (dipotong mengikuti slideshow,
+  total maks 90 detik) memakai encoder anti-stuck v1.1.6
+  (watchdog 20 detik, progres per tahap, Batal berfungsi).
+  Untuk 1 foto, komposit foto + audio v1.1.6 tetap.
+- Label dan catatan hasil menyatakan jelas ini slideshow buatan,
+  bukan foto live ori.
 
 ## Bukti uji
 
-- Komputer riset: regresi analisis TikWM post foto contoh tetap
-  duration/size 0 + 1 foto (komposit tetap ditawarkan, MP4 hitam
-  tetap disembunyikan), video biasa tetap duration 23 + size
-  nyata. Encoder HP tidak bisa direproduksi di komputer riset.
-- **Belum terbukti di HP** sampai post foto live yang sama dicoba
-  lagi di Galaxy A56. Kalau masih gagal, sekarang harus muncul
-  pesan error menyebut tahapnya (bukan stuck) — tekan Salin log
-  dan laporkan.
-
-## Catatan jujur
-
-- Komposit tetap foto diam + audio, bukan foto live gerak asli.
-- Data yang terkirim saat cadangan dipakai tidak berubah:
-  **link + alamat IP HP** ke server layanan yang kepakai; saklar
-  di layar utama mematikan semuanya.
-- Platform dan rantai cadangan lain tidak berubah dari v1.1.5.
+- Komputer riset: TikTokio untuk dua link foto live contoh
+  mengembalikan foto + MP3 + Render Video; TikTok video biasa
+  tetap duration 23 + size video nyata (pilihan video tidak
+  tersembunyi).
+- **Belum terbukti di HP** sampai link slideshow yang sama dicoba
+  lagi di Galaxy A56. Kalau gagal, tekan Salin log dan laporkan.
 
 ## File
 
-- `NataScrape-v1.1.6.apk` — universal (semua arsitektur CPU),
-  Android 8 ke atas, ditandatangani keystore yang sama dengan
-  versi sebelumnya jadi bisa langsung menimpa instalasi lama
-  tanpa uninstall.
+- `NataScrape-v1.1.7.apk` — universal, Android 8 ke atas,
+  keystore yang sama dengan versi sebelumnya jadi bisa langsung
+  menimpa instalasi lama tanpa uninstall.

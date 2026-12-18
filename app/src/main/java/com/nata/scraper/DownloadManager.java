@@ -406,23 +406,45 @@ public final class DownloadManager {
                                    Models.MediaOption option, File dir,
                                    String baseName, File dest,
                                    final ProgressSink sink) throws Exception {
-        File imageTemp = new File(dir, baseName + "-foto.tmp");
+        java.util.List<String> imageUrls = option.compositeImageUrls.size() > 1
+                ? option.compositeImageUrls
+                : java.util.Collections.singletonList(
+                        option.compositeImageUrl);
+        java.util.List<File> imageTemps = new java.util.ArrayList<>();
         File audioTemp = new File(dir, baseName + "-audio.tmp");
         try {
-            Models.MediaOption imageOption = new Models.MediaOption(
-                    option.label, option.compositeImageUrl,
-                    Models.Kind.IMAGE, "jpg", false, option.referer,
-                    option.userAgent, option.cookie);
-            sink.onProgress(5, "Mengunduh foto");
-            downloadDirect(scraped, imageOption, imageTemp,
-                    new ProgressSink() {
-                        @Override
-                        public void onProgress(int percent, String detail) {
-                            sink.onProgress(percent >= 0
-                                    ? 5 + percent * 15 / 100 : 5,
-                                    "Mengunduh foto \u2022 " + detail);
-                        }
-                    });
+            for (int i = 0; i < imageUrls.size(); i++) {
+                final int index = i;
+                File imageTemp = new File(dir,
+                        baseName + "-foto" + (i + 1) + ".tmp");
+                imageTemps.add(imageTemp);
+                Models.MediaOption imageOption = new Models.MediaOption(
+                        option.label, imageUrls.get(i),
+                        Models.Kind.IMAGE, "jpg", false, option.referer,
+                        option.userAgent, option.cookie);
+                sink.onProgress(5 + index * 15 / imageUrls.size(),
+                        imageUrls.size() > 1
+                                ? "Mengunduh foto " + (index + 1) + "/"
+                                        + imageUrls.size()
+                                : "Mengunduh foto");
+                downloadDirect(scraped, imageOption, imageTemp,
+                        new ProgressSink() {
+                            @Override
+                            public void onProgress(int percent,
+                                                   String detail) {
+                                int base = 5 + index * 15
+                                        / imageUrls.size();
+                                sink.onProgress(percent >= 0
+                                        ? base + percent * 15
+                                                / (100 * imageUrls.size())
+                                        : base,
+                                        "Mengunduh foto " + (index + 1)
+                                                + "/" + imageUrls.size()
+                                                + " \u2022 " + detail);
+                            }
+                        });
+                if (cancelled) throw new IOException("Dibatalkan");
+            }
             Models.MediaOption audioOption = new Models.MediaOption(
                     option.label, option.compositeAudioUrl,
                     Models.Kind.AUDIO, "mp3", false, option.referer,
@@ -438,18 +460,30 @@ public final class DownloadManager {
                         }
                     });
             if (cancelled) throw new IOException("Dibatalkan");
-            sink.onProgress(35, "Membuat MP4 foto + audio");
-            PhotoAudioMuxer.mux(imageTemp, audioTemp, dest,
+            sink.onProgress(35, imageUrls.size() > 1
+                    ? "Membuat MP4 slideshow foto + audio"
+                    : "Membuat MP4 foto + audio");
+            PhotoAudioMuxer.Progress muxProgress =
                     new PhotoAudioMuxer.Progress() {
                         @Override
                         public boolean onProgress(int percent, String stage) {
                             sink.onProgress(percent, stage);
                             return !cancelled;
                         }
-                    });
-            scraped.log.add("Komposit foto + audio selesai dibuat di HP");
+                    };
+            if (imageTemps.size() > 1) {
+                PhotoAudioMuxer.muxSlideshow(imageTemps, audioTemp, dest,
+                        muxProgress);
+                scraped.log.add("Slideshow " + imageTemps.size()
+                        + " foto + audio selesai dibuat di HP "
+                        + "(bukan foto live ori)");
+            } else {
+                PhotoAudioMuxer.mux(imageTemps.get(0), audioTemp, dest,
+                        muxProgress);
+                scraped.log.add("Komposit foto + audio selesai dibuat di HP");
+            }
         } finally {
-            if (imageTemp.exists()) imageTemp.delete();
+            for (File f : imageTemps) if (f.exists()) f.delete();
             if (audioTemp.exists()) audioTemp.delete();
         }
     }

@@ -281,11 +281,13 @@ public final class ThirdParty {
         JSONArray images = tikwmImages;
         // (diperkaya ukuran di bawah setelah opsi foto terkumpul)
         String firstPhoto = "";
+        java.util.List<String> photoUrls = new java.util.ArrayList<>();
         if (images != null) {
             for (int i = 0; i < images.length(); i++) {
                 String img = absolutize(images.optString(i));
                 if (!img.isEmpty() && seen.add(img)) {
                     if (firstPhoto.isEmpty()) firstPhoto = img;
+                    photoUrls.add(img);
                     Models.MediaOption option = new Models.MediaOption(
                             "Foto diam " + (i + 1) + " (dari TikWM)", img,
                             Models.Kind.IMAGE, "jpg", false,
@@ -296,11 +298,18 @@ public final class ThirdParty {
             }
         }
         if (photoPost && !firstPhoto.isEmpty() && !music.isEmpty()) {
+            boolean slideshow = photoUrls.size() > 1;
             Models.MediaOption composite = new Models.MediaOption(
-                    "Foto + audio (MP4 dibuat di HP, bukan foto live gerak)",
+                    slideshow
+                            ? "Slideshow " + photoUrls.size()
+                                    + " foto + audio (MP4 dibuat di HP, "
+                                    + "bukan foto live ori)"
+                            : "Foto + audio (MP4 dibuat di HP, "
+                                    + "bukan foto live gerak)",
                     firstPhoto, Models.Kind.VIDEO, "mp4", false,
                     "https://www.tikwm.com/");
             composite.compositeImageUrl = firstPhoto;
+            composite.compositeImageUrls.addAll(photoUrls);
             composite.compositeAudioUrl = music;
             composite.thumbnailUrl = firstPhoto;
             result.options.add(0, composite);

@@ -15,7 +15,7 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.1.6 (versionCode 10)
+- Package: `com.nata.scraper`, versi 1.1.7 (versionCode 11)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±65 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -75,12 +75,20 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
    FxTwitter → Cobalt)
    dan melabeli hasilnya dengan layanan yang dipakai. Saklar di
    layar utama bisa mematikannya (default nyala).
-8. **Salin log** — kalau scraper patah, tombol ini menyalin log
+8. **Slideshow foto TikTok** — post foto/slide TikTok (termasuk
+   "foto live") tidak menyediakan video gerak asli lewat jalur
+   publik mana pun yang terbukti (halaman web kosong untuk post
+   foto; TikWM/FreeAPI/TikTokio hanya memberi foto + audio, dan
+   tombol "Render Video" server mereka pun menggabungkan foto +
+   audio). Jadi untuk slide banyak foto ada pilihan **Slideshow
+   foto + audio (MP4 dibuat di HP, bukan foto live ori)**: tiap
+   foto tampil 3 detik digabung audio di perangkat.
+9. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.1.6.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.1.7.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.

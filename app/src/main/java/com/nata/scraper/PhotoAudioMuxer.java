@@ -1,6 +1,9 @@
 package com.nata.scraper;
 
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.media.Image;
@@ -137,6 +140,77 @@ public final class PhotoAudioMuxer {
         }
     }
 
+
+    /**
+     * Slideshow banyak foto + audio: tiap foto tampil 3 detik
+     * (meniru hasil render server seperti Mori), total dibatasi
+     * 90 detik, audio dipotong mengikuti slideshow. Ini komposit
+     * buatan di HP, BUKAN video gerak foto live asli — gerak ori
+     * tidak tersedia dari jalur publik mana pun yang terbukti
+     * (TikWM/FreeAPI/TikTokio hanya foto+audio; halaman web kosong;
+     * API mobile balas kosong tanpa signature aplikasi).
+     */
+    public static void muxSlideshow(java.util.List<File> imageFiles,
+                                    File audioFile, File outFile,
+                                    Progress progress) throws IOException {
+        if (imageFiles.size() <= 1) {
+            mux(imageFiles.get(0), audioFile, outFile, progress);
+            return;
+        }
+        Guard guard = new Guard(progress);
+        guard.report(36, "Menyiapkan audio");
+        java.util.List<Bitmap> bitmaps = new java.util.ArrayList<>();
+        try {
+            Bitmap first = decodeScaled(imageFiles.get(0));
+            bitmaps.add(first);
+            for (int i = 1; i < imageFiles.size(); i++) {
+                Bitmap decoded = decodeScaled(imageFiles.get(i));
+                bitmaps.add(fitCanvas(decoded, first.getWidth(),
+                        first.getHeight()));
+                if (decoded != bitmaps.get(bitmaps.size() - 1)) {
+                    decoded.recycle();
+                }
+                guard.tick(36, "Menyiapkan foto " + (i + 1) + "/"
+                        + imageFiles.size());
+            }
+            Track audio = readAudio(audioFile, guard);
+            if (audio.samples.isEmpty()) {
+                throw new IOException("Audio tidak terbaca untuk digabung");
+            }
+            long perPhotoUs = 3_000_000L;
+            long durationUs = Math.min(perPhotoUs * bitmaps.size(),
+                    MAX_DURATION_US);
+            guard.report(40, "Membuat MP4 slideshow foto + audio");
+            Track video = encodeVideo(bitmaps, durationUs, perPhotoUs,
+                    guard);
+            guard.report(85, "Menyimpan MP4 slideshow foto + audio");
+            writeMp4(outFile, video, audio, guard, durationUs);
+            guard.report(98, "Menyimpan MP4 slideshow foto + audio");
+        } finally {
+            for (Bitmap b : bitmaps) b.recycle();
+        }
+    }
+
+    /** Letterbox bitmap ke kanvas hitam ukuran foto pertama. */
+    private static Bitmap fitCanvas(Bitmap source, int width, int height) {
+        if (source.getWidth() == width && source.getHeight() == height) {
+            return source;
+        }
+        Bitmap canvas = Bitmap.createBitmap(width, height,
+                Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(canvas);
+        c.drawColor(Color.BLACK);
+        float scale = Math.min((float) width / source.getWidth(),
+                (float) height / source.getHeight());
+        int w = Math.round(source.getWidth() * scale);
+        int h = Math.round(source.getHeight() * scale);
+        Bitmap scaled = Bitmap.createScaledBitmap(source, w, h, true);
+        c.drawBitmap(scaled, (width - w) / 2f, (height - h) / 2f,
+                new Paint(Paint.FILTER_BITMAP_FLAG));
+        if (scaled != source) scaled.recycle();
+        return canvas;
+    }
+
     // ------------------------------------------------------------ bitmap
 
     private static Bitmap decodeScaled(File imageFile) throws IOException {
@@ -230,9 +304,21 @@ public final class PhotoAudioMuxer {
 
     private static Track encodeVideo(Bitmap bitmap, long durationUs,
                                      Guard guard) throws IOException {
+        java.util.List<Bitmap> single = new java.util.ArrayList<>();
+        single.add(bitmap);
+        return encodeVideo(single, durationUs, durationUs, guard);
+    }
+
+    private static Track encodeVideo(java.util.List<Bitmap> bitmaps,
+                                     long durationUs, long perPhotoUs,
+                                     Guard guard) throws IOException {
+        Bitmap bitmap = bitmaps.get(0);
         int width = bitmap.getWidth();
         int height = bitmap.getHeight();
-        FramePlanes planes = toPlanes(bitmap);
+        java.util.List<FramePlanes> planesList =
+                new java.util.ArrayList<>();
+        for (Bitmap b : bitmaps) planesList.add(toPlanes(b));
+        FramePlanes planes = planesList.get(0);
         int frameBytes = width * height * 3 / 2;
         MediaFormat format = MediaFormat.createVideoFormat(
                 MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
@@ -299,7 +385,12 @@ public final class PhotoAudioMuxer {
                                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             inputDone = true;
                         } else {
-                            fillInput(codec, inputIndex, planes);
+                            int photoIndex = (int) Math.min(
+                                    bitmaps.size() - 1,
+                                    sent * frameDurationUs
+                                            / Math.max(1, perPhotoUs));
+                            fillInput(codec, inputIndex,
+                                    planesList.get(photoIndex));
                             codec.queueInputBuffer(inputIndex, 0,
                                     frameBytes, sent * frameDurationUs, 0);
                             sent++;
@@ -631,6 +722,12 @@ public final class PhotoAudioMuxer {
 
     private static void writeMp4(File outFile, Track video, Track audio,
                                  Guard guard) throws IOException {
+        writeMp4(outFile, video, audio, guard, Long.MAX_VALUE);
+    }
+
+    private static void writeMp4(File outFile, Track video, Track audio,
+                                 Guard guard, long maxPtsUs)
+            throws IOException {
         MediaMuxer muxer = new MediaMuxer(outFile.getAbsolutePath(),
                 MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
         boolean stopped = false;
@@ -650,6 +747,7 @@ public final class PhotoAudioMuxer {
                                         <= audio.samples.get(ai).ptsUs);
                 Sample sample = takeVideo
                         ? video.samples.get(vi++) : audio.samples.get(ai++);
+                if (!takeVideo && sample.ptsUs > maxPtsUs) continue;
                 info.offset = 0;
                 info.size = sample.data.length;
                 info.presentationTimeUs = sample.ptsUs;
