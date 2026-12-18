@@ -15,7 +15,7 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.1.7 (versionCode 11)
+- Package: `com.nata.scraper`, versi 1.1.8 (versionCode 12)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±65 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -46,14 +46,17 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
    **Share → NataScrape** langsung menganalisis.
 2. **Analisis** — judul, penulis, durasi, thumbnail, dan pilihan
    kualitas/format yang benar-benar ditemukan di halaman (tidak
-   mengarang pilihan).
+   mengarang pilihan). Tombol Analisis memberi umpan balik jelas:
+   ripple saat ditekan, teks berubah jadi "Menganalisis…" plus
+   spinner kecil dan nonaktif selama analisis (tombol Download /
+   Unduh semua foto juga berubah jadi "Mengunduh…" saat berjalan).
 3. **Download** — progress persen + ukuran, tombol Batal, foreground
    service + notifikasi progress (ada tombol Batal di notifikasi)
    supaya download lanjut saat aplikasi di-background/layar mati.
    Izin notifikasi ditolak pun download tetap jalan. Untuk
    carousel/slide foto ada tombol **Unduh semua foto (N)**: semua
    foto diunduh berurutan ke `Pictures/NataScrape` dengan nama
-   berurutan (`judul_1.jpg`, `judul_2.jpg`, dst), progres per foto
+   berurutan (`@username_judul_1.jpg`, `@username_judul_2.jpg`, dst), progres per foto
    plus ringkasan sukses/gagal; satu foto gagal tidak menghentikan
    sisanya. Thumbnail di kartu hasil mengikuti foto yang dipilih,
    dan label foto menyertakan ukuran file bila terdeteksi dari
@@ -64,10 +67,17 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
    AES-128. Metode kunci lain ditolak dengan error jelas.
 5. **Penyimpanan** — video ke `Movies/NataScrape`, audio ke
    `Music/NataScrape`, foto ke `Pictures/NataScrape` (MediaStore di
-   Android 10+, tanpa izin storage). Nama file aman, duplikat otomatis
-   diberi nomor.
-6. **Riwayat** — daftar download selesai (judul, platform, format,
-   tanggal, lokasi), ketuk untuk membuka file, tombol hapus riwayat.
+   Android 10+, tanpa izin storage). Nama file diawali username
+   pembuatnya: `@username_judul.ext` (unduh semua foto berurutan
+   `@username_judul_1.jpg`, `_2.jpg`, dst; username disanitasi dan
+   panjang total dibatasi; kalau username tidak diketahui, nama file
+   kembali ke judul saja). Duplikat otomatis diberi nomor.
+6. **Riwayat Link + Riwayat Download** — link yang pernah dianalisis
+   (berhasil/gagal) tersimpan persisten (platform, judul/username,
+   waktu); ketuk untuk mengisi ulang kolom link dan langsung
+   menganalisis, tombol ✕ menghapus per item, "Hapus semua"
+   membersihkan. Riwayat download selesai (judul, platform, format,
+   tanggal, lokasi) tetap terpisah; ketuk untuk membuka file.
 7. **Cadangan pihak ketiga berantai** — kalau scraping langsung
    gagal, aplikasi mencoba layanan pihak ketiga yang terbukti
    (TikTok: TikWM → FreeAPI → Cobalt publik; Instagram: FastDL →
@@ -88,7 +98,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.1.7.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.1.8.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.

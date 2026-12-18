@@ -54,6 +54,7 @@ public final class DownloadManager {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new ArrayList<>();
     private final HistoryStore historyStore;
+    private final LinkHistoryStore linkHistoryStore;
 
     // State yang dibaca UI (selalu diubah lewat notifyListeners di main thread).
     public boolean analyzing = false;
@@ -67,6 +68,7 @@ public final class DownloadManager {
     public String progressDetail = "";
     public String lastLog = "";
     public int historyVersion = 0;
+    public int linkHistoryVersion = 0;
 
     private volatile boolean cancelled = false;
     private volatile HttpURLConnection activeConnection = null;
@@ -75,6 +77,7 @@ public final class DownloadManager {
     private DownloadManager(Context context) {
         this.context = context;
         this.historyStore = new HistoryStore(context);
+        this.linkHistoryStore = new LinkHistoryStore(context);
         createChannel();
     }
 
@@ -100,6 +103,33 @@ public final class DownloadManager {
         notifyListeners();
     }
 
+    public List<LinkHistoryStore.Entry> linkHistory() {
+        return linkHistoryStore.load();
+    }
+
+    public void removeLinkHistory(String url) {
+        linkHistoryStore.remove(url);
+        linkHistoryVersion++;
+        notifyListeners();
+    }
+
+    public void clearLinkHistory() {
+        linkHistoryStore.clear();
+        linkHistoryVersion++;
+        notifyListeners();
+    }
+
+    /** Catat link yang dianalisis (berhasil/gagal) ke riwayat link. */
+    private void recordLink(String url, String platform, String title,
+                            String username) {
+        linkHistoryStore.add(new LinkHistoryStore.Entry(url,
+                platform == null ? "" : platform,
+                title == null ? "" : title,
+                username == null ? "" : username,
+                System.currentTimeMillis()));
+        linkHistoryVersion++;
+    }
+
     // ------------------------------------------------------------ analisis
 
     public void analyze(final String url) {
@@ -115,6 +145,8 @@ public final class DownloadManager {
                 try {
                     final Models.ScrapeResult scraped = Scrapers.scrape(url,
                             ThirdParty.isEnabled(context));
+                    recordLink(url, scraped.platform, scraped.title,
+                            scraped.username);
                     final Bitmap thumb = loadThumbnail(scraped.thumbnail);
                     post(new Runnable() {
                         @Override
@@ -135,6 +167,7 @@ public final class DownloadManager {
                         }
                     });
                 } catch (final Models.ScrapeException e) {
+                    recordLink(url, e.platform, "", "");
                     post(new Runnable() {
                         @Override
                         public void run() {
@@ -190,7 +223,11 @@ public final class DownloadManager {
             public void run() {
                 try {
                     final MediaSaver.Result saved = downloadOne(scraped, option,
-                            MediaSaver.sanitizeTitle(scraped.title),
+                            MediaSaver.fileBaseName(scraped.username,
+                                    scraped.author,
+                                    scraped.title.isEmpty()
+                                            ? scraped.platform
+                                            : scraped.title),
                             new ProgressSink() {
                                 @Override
                                 public void onProgress(int percent, String detail) {
@@ -224,7 +261,7 @@ public final class DownloadManager {
 
     /**
      * Unduh semua foto carousel/slide berurutan (Pictures/NataScrape,
-     * nama judul_1.jpg, judul_2.jpg, dst). Satu foto gagal tidak
+     * nama @username_judul_1.jpg, _2.jpg, dst). Satu foto gagal tidak
      * menghentikan sisanya; batal menghentikan semuanya. Ringkasan
      * sukses/gagal ditampilkan di akhir.
      */
@@ -246,7 +283,10 @@ public final class DownloadManager {
         executor.execute(new Runnable() {
             @Override
             public void run() {
-                String base = MediaSaver.sanitizeTitle(scraped.title);
+                String base = MediaSaver.fileBaseName(scraped.username,
+                        scraped.author,
+                        scraped.title.isEmpty() ? scraped.platform
+                                : scraped.title);
                 int ok = 0;
                 int failed = 0;
                 String lastLocation = "";

@@ -157,6 +157,67 @@ public final class MediaSaver {
         return cleaned;
     }
 
+    /**
+     * Nama dasar file hasil unduhan: "@username_judul" (permintaan
+     * Nata 18 Des 2026). Username diambil dari field username hasil
+     * analisis; kalau kosong, coba ekstrak handle "@..." dari author
+     * tampilan (format "Nama (@handle)"), terakhir author apa adanya.
+     * Kalau semuanya kosong, kembali ke judul saja (format lama).
+     * Karakter "@" aman di MediaStore/nama file Android.
+     */
+    static String fileBaseName(String username, String author, String title) {
+        String user = sanitizeUsername(username);
+        if (user.isEmpty()) user = sanitizeUsername(extractHandle(author));
+        if (user.isEmpty()) user = sanitizeUsername(author);
+        String cleanTitle = sanitizeTitle(title);
+        if (user.isEmpty()) return cleanTitle;
+        String prefix = "@" + user + "_";
+        int maxTitle = 120 - prefix.length();
+        if (cleanTitle.length() > maxTitle) {
+            cleanTitle = cleanTitle.substring(0, Math.max(1, maxTitle)).trim();
+        }
+        return prefix + cleanTitle;
+    }
+
+    /** Ambil handle dari author tampilan "Nama (@handle)". */
+    private static String extractHandle(String author) {
+        if (author == null) return "";
+        int at = author.lastIndexOf('@');
+        if (at < 0) return "";
+        String rest = author.substring(at + 1).trim();
+        int end = 0;
+        while (end < rest.length()) {
+            char c = rest.charAt(end);
+            if (Character.isLetterOrDigit(c) || c == '.' || c == '_'
+                    || c == '-') {
+                end++;
+            } else {
+                break;
+            }
+        }
+        return rest.substring(0, end);
+    }
+
+    /**
+     * Username -> potongan nama file aman: buang @/u/ di depan,
+     * spasi jadi "_", karakter ilegal dibuang, maks 40 char.
+     */
+    static String sanitizeUsername(String username) {
+        if (username == null) return "";
+        String cleaned = username.trim();
+        if (cleaned.startsWith("@")) cleaned = cleaned.substring(1);
+        if (cleaned.toLowerCase(Locale.US).startsWith("u/")) {
+            cleaned = cleaned.substring(2);
+        }
+        cleaned = cleaned.replaceAll("[\\/:*?\"<>|\\p{Cntrl}]", "")
+                .replaceAll("\\s+", "_")
+                .replaceAll("_+", "_")
+                .replaceAll("^[._-]+|[._-]+$", "");
+        if (cleaned.length() > 40) cleaned = cleaned.substring(0, 40);
+        cleaned = cleaned.replaceAll("[._-]+$", "");
+        return cleaned;
+    }
+
     /** Judul -> nama file aman tanpa ekstensi. */
     static String sanitizeTitle(String title) {
         String cleaned = title == null ? "" : title

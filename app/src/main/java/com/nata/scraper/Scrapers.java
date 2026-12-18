@@ -293,6 +293,10 @@ public final class Scrapers {
         JSONObject author = item.optJSONObject("author");
         result.author = firstNonEmpty(
                 author == null ? "" : author.optString("nickname"), oeAuthor);
+        if (author != null) {
+            result.username = firstNonEmpty(author.optString("uniqueId"),
+                    author.optString("unique_id"));
+        }
         JSONObject video = item.optJSONObject("video");
         if (video == null) video = new JSONObject();
         result.thumbnail = firstNonEmpty(video.optString("cover"), oeThumb);
@@ -652,6 +656,7 @@ public final class Scrapers {
             result.author = user.optString("name")
                     + (user.optString("screen_name").isEmpty() ? ""
                     : " (@" + user.optString("screen_name") + ")");
+            result.username = user.optString("screen_name");
         }
         JSONArray mediaList = j.optJSONArray("mediaDetails");
         if (mediaList == null || mediaList.length() == 0) {
@@ -750,6 +755,7 @@ public final class Scrapers {
         Map<String, String> og = ogTags(page.body);
         result.title = firstNonEmpty(og.get("og:title"), og.get("og:description"));
         result.thumbnail = og.get("og:image") == null ? "" : og.get("og:image");
+        result.username = usernameFromOgTitle(result.title);
 
         String embed = "https://www.facebook.com/plugins/video.php?href="
                 + URLEncoder.encode(url, "UTF-8") + "&show_text=false";
@@ -794,6 +800,8 @@ public final class Scrapers {
         result.addLog("Halaman pin HTTP " + page.status);
         Map<String, String> og = ogTags(page.body);
         result.title = firstNonEmpty(og.get("og:title"), og.get("og:description"));
+        result.username = firstNonEmpty(jsonStringField(page.body, "username"),
+                usernameFromOgTitle(result.title));
         String ogImage = og.get("og:image") == null ? "" : og.get("og:image");
         result.thumbnail = ogImage;
 
@@ -942,6 +950,7 @@ public final class Scrapers {
                                           JSONObject post) throws Exception {
         result.title = firstNonEmpty(post.optString("title"), result.title);
         result.author = post.optString("author");
+        result.username = result.author;
         String thumb = post.optString("thumbnail");
         if (thumb.startsWith("http")) result.thumbnail = thumb;
 
@@ -1075,7 +1084,11 @@ public final class Scrapers {
         }
         result.title = track.optString("title");
         JSONObject user = track.optJSONObject("user");
-        if (user != null) result.author = user.optString("username");
+        if (user != null) {
+            result.author = user.optString("username");
+            result.username = firstNonEmpty(user.optString("permalink"),
+                    user.optString("username"));
+        }
         String artwork = track.optString("artwork_url");
         result.thumbnail = artwork.replace("-large", "-t500x500");
         long durationMs = track.optLong("duration", 0);
@@ -1179,6 +1192,8 @@ public final class Scrapers {
         Map<String, String> og = ogTags(page.body);
         result.title = firstNonEmpty(og.get("og:title"), og.get("og:description"));
         result.thumbnail = og.get("og:image") == null ? "" : og.get("og:image");
+        result.username = firstNonEmpty(jsonStringField(page.body, "username"),
+                usernameFromOgTitle(result.title));
         String ogVideo = firstNonEmpty(og.get("og:video"), og.get("og:video:url"));
         Set<String> seen = new HashSet<>();
         if (!ogVideo.isEmpty() && seen.add(ogVideo)) {
@@ -1227,6 +1242,31 @@ public final class Scrapers {
     }
 
     // ------------------------------------------------------------ helper
+
+    /**
+     * Username dari og:title pola umum: "Nama (@username) ...",
+     * "username on Instagram: ...", "username (@...)".
+     * Kosong kalau tidak ketemu (nama file kembali ke judul saja).
+     */
+    static String usernameFromOgTitle(String title) {
+        if (title == null) return "";
+        Matcher handle = Pattern.compile("\\(@([A-Za-z0-9._]+)\\)")
+                .matcher(title);
+        if (handle.find()) return handle.group(1);
+        Matcher onIg = Pattern.compile(
+                "^([A-Za-z0-9._]+) on Instagram").matcher(title.trim());
+        if (onIg.find()) return onIg.group(1);
+        return "";
+    }
+
+    /** Nilai string pertama "field":"..." di JSON halaman, bila ada. */
+    static String jsonStringField(String html, String field) {
+        if (html == null) return "";
+        Matcher m = Pattern.compile(
+                "\"" + field + "\"\\s*:\\s*\"([A-Za-z0-9._-]{2,40})\"")
+                .matcher(html);
+        return m.find() ? m.group(1) : "";
+    }
 
     static Map<String, String> ogTags(String html) {
         Map<String, String> tags = new LinkedHashMap<>();

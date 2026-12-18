@@ -67,6 +67,8 @@ public final class Models {
         public final String sourceUrl;
         public String title = "";
         public String author = "";
+        /** Username/handle pembuat (tanpa @) untuk awalan nama file. */
+        public String username = "";
         public String thumbnail = "";
         public String note = "";
         public long durationSec = -1;

@@ -12,6 +12,9 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -62,6 +65,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private EditText urlInput;
     private Button pasteButton;
     private Button analyzeButton;
+    private ProgressBar analyzeSpinner;
     private Button downloadButton;
     private Button downloadAllButton;
     private Button cancelButton;
@@ -77,7 +81,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private TextView statusText;
     private TextView messageText;
     private LinearLayout historyContainer;
+    private LinearLayout linkHistoryContainer;
     private int shownHistoryVersion = -1;
+    private int shownLinkHistoryVersion = -1;
     private Models.ScrapeResult shownResult = null;
     private boolean rebuildingOptions = false;
     private final Map<String, Bitmap> thumbCache = new HashMap<>();
@@ -274,15 +280,25 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private void refresh() {
         boolean busy = manager.isBusy();
         analyzeButton.setEnabled(!busy);
+        // Umpan balik jelas tombol Analisis: teks berubah + spinner
+        // kecil selama analisis, nonaktif, kembali normal sesudahnya.
+        analyzeButton.setText(manager.analyzing
+                ? "Menganalisis\u2026" : "Analisis");
+        analyzeSpinner.setVisibility(
+                manager.analyzing ? View.VISIBLE : View.GONE);
         pasteButton.setEnabled(!busy);
         downloadButton.setEnabled(!busy && manager.result != null);
+        downloadButton.setText(manager.downloading
+                ? "Mengunduh\u2026" : "Download");
         int photoCount = manager.result == null
                 ? 0 : manager.result.imageOptions().size();
         downloadAllButton.setVisibility(
                 photoCount >= 2 ? View.VISIBLE : View.GONE);
         downloadAllButton.setEnabled(!busy && photoCount >= 2);
         if (photoCount >= 2) {
-            downloadAllButton.setText("Unduh semua foto (" + photoCount + ")");
+            downloadAllButton.setText(manager.downloading
+                    ? "Mengunduh\u2026"
+                    : "Unduh semua foto (" + photoCount + ")");
         }
         // Selama analisis/unduhan berjalan pilihan dikunci: mengganti
         // radio di tengah analisis ulang membuat tampilan berbayang
@@ -333,6 +349,10 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         if (shownHistoryVersion != manager.historyVersion) {
             shownHistoryVersion = manager.historyVersion;
             rebuildHistory();
+        }
+        if (shownLinkHistoryVersion != manager.linkHistoryVersion) {
+            shownLinkHistoryVersion = manager.linkHistoryVersion;
+            rebuildLinkHistory();
         }
     }
 
@@ -445,6 +465,85 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         long s = seconds % 60;
         if (h > 0) return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
         return String.format(Locale.US, "%d:%02d", m, s);
+    }
+
+    /**
+     * Riwayat Link: link yang pernah dianalisis. Ketuk = isi ulang
+     * kolom link + langsung analisis; tombol \u2715 = hapus per item.
+     */
+    private void rebuildLinkHistory() {
+        linkHistoryContainer.removeAllViews();
+        List<LinkHistoryStore.Entry> entries = manager.linkHistory();
+        if (entries.isEmpty()) {
+            linkHistoryContainer.addView(
+                    text("Belum ada riwayat link.", 14, COLOR_MUTED));
+            return;
+        }
+        SimpleDateFormat format =
+                new SimpleDateFormat("d MMM yyyy HH:mm", new Locale("id", "ID"));
+        for (final LinkHistoryStore.Entry entry : entries) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(6), dp(10));
+            row.setBackground(rippleBackground(cardBackground()));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowParams.bottomMargin = dp(8);
+            row.setLayoutParams(rowParams);
+
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            String heading = entry.title.isEmpty() ? entry.url : entry.title;
+            TextView title = text(heading, 15, COLOR_TEXT);
+            title.setMaxLines(2);
+            texts.addView(title);
+            StringBuilder detail = new StringBuilder();
+            if (!entry.platform.isEmpty()) detail.append(entry.platform);
+            if (!entry.username.isEmpty()) {
+                if (detail.length() > 0) detail.append(" \u2022 ");
+                detail.append("@").append(entry.username);
+            }
+            if (entry.timeMillis > 0) {
+                if (detail.length() > 0) detail.append(" \u2022 ");
+                detail.append(format.format(new Date(entry.timeMillis)));
+            }
+            if (!entry.title.isEmpty()) {
+                if (detail.length() > 0) detail.append("\n");
+                detail.append(entry.url);
+            }
+            TextView detailView = text(detail.toString(), 13, COLOR_MUTED);
+            detailView.setMaxLines(2);
+            texts.addView(detailView);
+            row.addView(texts, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Button deleteButton = button("\u2715", false);
+            deleteButton.setContentDescription("Hapus link ini dari riwayat");
+            deleteButton.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    manager.removeLinkHistory(entry.url);
+                    toast("Link dihapus dari riwayat.");
+                }
+            });
+            row.addView(deleteButton);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (manager.isBusy()) {
+                        toast("Tunggu proses yang berjalan selesai dulu.");
+                        return;
+                    }
+                    urlInput.setText(entry.url);
+                    urlInput.setSelection(entry.url.length());
+                    manager.analyze(entry.url);
+                }
+            });
+            linkHistoryContainer.addView(row);
+        }
     }
 
     private void rebuildHistory() {
@@ -560,6 +659,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         buttonRow.addView(pasteButton, pasteParams);
         buttonRow.addView(analyzeButton, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        analyzeSpinner = new ProgressBar(this);
+        analyzeSpinner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(
+                dp(28), dp(28));
+        spinnerParams.leftMargin = dp(8);
+        spinnerParams.gravity = Gravity.CENTER_VERTICAL;
+        buttonRow.addView(analyzeSpinner, spinnerParams);
         root.addView(buttonRow, rowParams);
 
         final Switch thirdPartySwitch = new Switch(this);
@@ -680,12 +786,42 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         logParams.topMargin = dp(12);
         root.addView(copyLogButton, logParams);
 
+        LinearLayout linkHistoryHeader = new LinearLayout(this);
+        linkHistoryHeader.setOrientation(LinearLayout.HORIZONTAL);
+        linkHistoryHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams linkHeaderParams = matchWrap();
+        linkHeaderParams.topMargin = dp(28);
+        TextView linkHistoryTitle = text("Riwayat Link", 19, COLOR_TEXT);
+        linkHistoryTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        linkHistoryHeader.addView(linkHistoryTitle, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button clearLinkButton = button("Hapus semua", false);
+        clearLinkButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                manager.clearLinkHistory();
+                toast("Riwayat link dibersihkan.");
+            }
+        });
+        linkHistoryHeader.addView(clearLinkButton);
+        root.addView(linkHistoryHeader, linkHeaderParams);
+        TextView linkHistoryHint = text(
+                "Ketuk link untuk menganalisis ulang.", 13, COLOR_MUTED);
+        linkHistoryHint.setPadding(0, dp(4), 0, 0);
+        root.addView(linkHistoryHint);
+
+        linkHistoryContainer = new LinearLayout(this);
+        linkHistoryContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams linkHistoryParams = matchWrap();
+        linkHistoryParams.topMargin = dp(10);
+        root.addView(linkHistoryContainer, linkHistoryParams);
+
         LinearLayout historyHeader = new LinearLayout(this);
         historyHeader.setOrientation(LinearLayout.HORIZONTAL);
         historyHeader.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams headerParams = matchWrap();
         headerParams.topMargin = dp(28);
-        TextView historyTitle = text("Riwayat", 19, COLOR_TEXT);
+        TextView historyTitle = text("Riwayat Download", 19, COLOR_TEXT);
         historyTitle.setTypeface(Typeface.DEFAULT_BOLD);
         historyHeader.addView(historyTitle, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -707,7 +843,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.addView(historyContainer, historyParams);
 
         TextView footer = text(
-                "NataScrape v1.1.4 \u2022 tanpa iklan, tanpa login, tanpa tracking. "
+                "NataScrape v1.1.8 \u2022 tanpa iklan, tanpa login, tanpa tracking. "
                         + "Scraper bisa patah kalau platform mengubah halamannya; "
                         + "kalau error, salin log dan laporkan.",
                 12, COLOR_MUTED);
@@ -731,13 +867,40 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         button.setTextSize(15);
         button.setAllCaps(false);
         button.setTextColor(primary ? Color.WHITE : COLOR_TEXT);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(12));
-        bg.setColor(primary ? COLOR_ACCENT : COLOR_CARD);
-        if (!primary) bg.setStroke(dp(1), COLOR_CARD_STROKE);
-        button.setBackground(bg);
+        // Umpan balik sentuh jelas: ripple + warna berubah saat
+        // ditekan, dan redup saat nonaktif (mis. tombol Analisis
+        // selama analisis berjalan).
+        int normal = primary ? COLOR_ACCENT : COLOR_CARD;
+        int pressed = primary ? Color.parseColor("#6F5EF0")
+                : Color.parseColor("#252B38");
+        int disabled = primary ? Color.parseColor("#4A4468")
+                : Color.parseColor("#14181F");
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed},
+                roundedBg(pressed, primary));
+        states.addState(new int[]{-android.R.attr.state_enabled},
+                roundedBg(disabled, primary));
+        states.addState(new int[]{}, roundedBg(normal, primary));
+        button.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(Color.parseColor("#55FFFFFF")),
+                states, null));
         button.setPadding(dp(14), dp(10), dp(14), dp(10));
         return button;
+    }
+
+    private GradientDrawable roundedBg(int color, boolean primary) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(color);
+        if (!primary) bg.setStroke(dp(1), COLOR_CARD_STROKE);
+        return bg;
+    }
+
+    /** Ripple di atas latar kartu (baris riwayat link bisa diketuk). */
+    private RippleDrawable rippleBackground(GradientDrawable bg) {
+        return new RippleDrawable(
+                ColorStateList.valueOf(Color.parseColor("#33FFFFFF")),
+                bg, null);
     }
 
     private GradientDrawable cardBackground() {

@@ -218,6 +218,7 @@ public final class ThirdParty {
             String unique = author.optString("unique_id");
             result.author = nick.isEmpty() ? unique
                     : (unique.isEmpty() ? nick : nick + " (@" + unique + ")");
+            result.username = unique;
         }
         result.thumbnail = data.optString("cover");
         long duration = data.optLong("duration", -1);
@@ -334,6 +335,9 @@ public final class ThirdParty {
                     + json.optString("message", "gagal"));
         }
         result.title = info.optString("title");
+        result.username = firstNonEmpty(info.optString("username"),
+                firstNonEmpty(info.optString("author"),
+                        info.optString("uploader")));
         result.thumbnail = info.optString("thumbnail");
         String source = info.optString("source");
         result.note = "Hasil via server pihak ketiga (FreeAPI"
@@ -538,6 +542,10 @@ public final class ThirdParty {
                 && !json.optString("url").isEmpty()) {
             boolean audio = json.optString("filename")
                     .toLowerCase(Locale.US).endsWith(".mp3");
+            if (result.username.isEmpty()) {
+                result.username = usernameFromCobaltFilename(
+                        json.optString("filename"));
+            }
             result.options.add(new Models.MediaOption(
                     (audio ? "Audio MP3" : "Video MP4")
                             + " (dari Cobalt publik)",
@@ -570,6 +578,7 @@ public final class ThirdParty {
         }
         result.title = data.optString("title");
         result.author = data.optString("author");
+        result.username = result.author;
         result.thumbnail = data.optString("thumbnail");
         long duration = data.optLong("duration", -1);
         result.durationSec = duration > 0 ? duration : -1;
@@ -614,6 +623,7 @@ public final class ThirdParty {
             result.author = author.optString("name")
                     + (author.optString("screen_name").isEmpty() ? ""
                     : " (@" + author.optString("screen_name") + ")");
+            result.username = author.optString("screen_name");
         }
         result.note = "Hasil via server pihak ketiga (FxTwitter) — "
                 + "link dikirim ke server mereka.";
@@ -684,6 +694,18 @@ public final class ThirdParty {
         }
         result.addLog("Ukuran foto terdeteksi untuk " + known
                 + " dari " + images.size() + " foto");
+    }
+
+    /**
+     * Username dari filename Cobalt pola "platform_username_....mp4"
+     * (mis. instagram_namauser_123.mp4). Kosong kalau polanya beda.
+     */
+    static String usernameFromCobaltFilename(String filename) {
+        if (filename == null) return "";
+        Matcher m = Pattern.compile(
+                "^(?:instagram|tiktok|twitter|facebook|reddit)_"
+                        + "([A-Za-z0-9._]{2,40})_").matcher(filename);
+        return m.find() ? m.group(1) : "";
     }
 
     private static String firstNonEmpty(String a, String b) {
