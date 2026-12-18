@@ -146,6 +146,10 @@ public final class Http {
         HttpURLConnection conn = open(url, UA_DESKTOP, null, false);
         conn.setRequestMethod("POST");
         conn.setDoOutput(true);
+        // Cobalt menolak Accept gabungan ("application/json, text/plain,
+        // */*") dengan error.api.header.accept (terbukti di HP + VM
+        // 18 Des 2026); dia hanya menerima persis application/json.
+        conn.setRequestProperty("Accept", "application/json");
         conn.setRequestProperty("Content-Type", "application/json");
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
         conn.setFixedLengthStreamingMode(body.length);

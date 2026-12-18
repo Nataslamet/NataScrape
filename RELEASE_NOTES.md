@@ -1,55 +1,37 @@
-# NataScrape v1.1.1
+# NataScrape v1.1.2
 
-Rantai cadangan pihak ketiga diperluas (Nata: "cuma dari TikWM kah?
-gada yg lain?"), perbaikan unduhan TikTok jalur langsung, dan label
-kualitas yang jujur.
+Perbaikan header Cobalt publik. Di v1.1.1, jalur cadangan Instagram
+gagal di HP dengan error `error.api.header.accept` (HTTP 400).
 
-## Yang baru
+## Yang diperbaiki
 
-- **Bukan cuma TikWM lagi.** Scraping langsung tetap dicoba dulu;
-  kalau gagal dan saklar pihak ketiga nyala, rantainya:
-  - TikTok: **TikWM → FreeAPI → Cobalt publik** (`co.otomir23.me`,
-    instance komunitas Cobalt). FreeAPI sumbernya sendiri mengaku
-    TikWM, jadi dia cadangan kalau TikWM langsung tidak terjangkau.
-  - Instagram: **Cobalt publik**. Reel contoh yang gagal di jalur
-    langsung (halaman/embed Instagram shell kosong tanpa media)
-    terbukti mengembalikan URL media yang bisa diunduh lewat sini.
-  - Facebook: **SaveReelsFast → Cobalt publik**.
-  - X/Twitter: **FxTwitter → Cobalt publik**.
-  Hasil selalu dilabeli layanan yang dipakai, di UI dan log.
-- **Unduhan TikTok jalur langsung diperbaiki.** Akar masalahnya:
-  CDN TikTok memberi HTTP 403 untuk unduhan file tanpa cookie sesi
-  analisis (terbukti: tanpa cookie 403 di semua User-Agent, dengan
-  cookie analisis 206). Sekarang cookie + User-Agent sesi analisis
-  yang sukses ikut dibawa ke unduhan, dan status HTTP unduhan
-  dicatat di log.
-- **Label kualitas jujur.** Tidak ada lagi format "1280p" untuk
-  video portrait 720x1280 — resolusi selalu WxH asli. TikWM tidak
-  memberi dimensi, jadi pilihannya diurutkan dan dilabeli dari
-  ukuran file nyata; hdplay tidak selalu lebih besar dari play
-  (contoh uji: HD 1,92 MB, standar 1,96 MB), jadi yang terbesar
-  tampil di atas.
+- **Header `Accept` untuk Cobalt sekarang persis
+  `application/json`.** Sebelumnya aplikasi mengirim Accept gabungan
+  (`application/json, text/plain, */*`) seperti request API lain, dan
+  Cobalt menolaknya mentah-mentah. `Content-Type` tetap
+  `application/json`.
+- Diverifikasi ulang dari komputer riset dengan header persis
+  aplikasi: dua reel Instagram contoh (`DhDZ4JSzXCV` dan
+  `Dd1GJ6QybLi`, yang kedua adalah yang gagal di HP) sama-sama
+  membalas status `redirect` dengan URL media yang range-nya 206
+  `video/mp4`, dan contoh TikTok membalas `tunnel` range 206 —
+  tidak regresi. Dengan header lama, ketiganya HTTP 400
+  `error.api.header.accept`, persis seperti log di HP.
 
 ## Catatan jujur
 
-- Data yang terkirim saat cadangan dipakai: **link + alamat IP HP**
-  ke server layanan yang dipakai (TikWM/FreeAPI/Cobalt publik/
-  SaveReelsFast/FxTwitter sesuai platform). Saklar di layar utama
-  mematikan semuanya.
-- Instance Cobalt publik dijalankan komunitas, bukan NataScrape;
-  ketersediaannya tidak dijamin dan bisa berubah/berhenti.
-- Layanan yang dicoba tapi tidak terbukti dan tidak dipakai:
-  TiklyDown, Douyin.wtf, TikMate, LoveTik, SSSTik/SnapTik,
-  SnapInsta/SaveIG/InDown/FastDL, SaveReelsFast untuk TikTok
-  (URL medianya 403), vx/ddinstagram.
-- Semua jalur baru terbukti dari komputer riset (URL media dicek
-  range 200/206), **belum terbukti di HP** sampai dicoba di
-  Galaxy A56. Kalau gagal, tekan Salin log dan laporkan.
-- Watermark tetap tidak diklaim mutlak tanpa watermark.
+- Perbaikan ini terbukti dari komputer riset, **belum terbukti di
+  HP** sampai reel yang sama dicoba lagi di Galaxy A56. Kalau masih
+  gagal, tekan Salin log dan laporkan.
+- Instance Cobalt publik (`co.otomir23.me`) dijalankan komunitas,
+  bukan NataScrape; ketersediaannya tidak dijamin. Saat cadangan
+  dipakai, link + alamat IP HP terkirim ke server layanan itu;
+  saklar di layar utama bisa mematikannya.
+- Platform dan rantai cadangan lain tidak berubah dari v1.1.1.
 
 ## File
 
-- `NataScrape-v1.1.1.apk` — universal (semua arsitektur CPU),
+- `NataScrape-v1.1.2.apk` — universal (semua arsitektur CPU),
   Android 8 ke atas, ditandatangani keystore yang sama dengan
   versi sebelumnya jadi bisa langsung menimpa instalasi lama
   tanpa uninstall.

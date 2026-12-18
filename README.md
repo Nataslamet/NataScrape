@@ -14,7 +14,7 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.1.1 (versionCode 5)
+- Package: `com.nata.scraper`, versi 1.1.2 (versionCode 6)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±53 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -71,7 +71,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.1.1.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.1.2.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -160,7 +160,7 @@ Jalur scraping per platform dipilih berdasarkan riset mandiri
 (uji langsung tanpa login/API key/pihak ketiga, Desember 2026);
 Mori (coflyn/Mori, GPL-3.0) hanya referensi fitur — tidak ada kode
 Mori yang disalin. Sejak v1.1.0 NataScrape punya jalur cadangan
-pihak ketiga meniru cara Mori (v1.1.1: rantai TikWM/FreeAPI/Cobalt
+pihak ketiga meniru cara Mori (v1.1.2: rantai TikWM/FreeAPI/Cobalt
 publik/SaveReelsFast/FxTwitter sesuai platform), atas pilihan
 pemilik aplikasi; implementasinya orisinal dan bisa dimatikan.
 
