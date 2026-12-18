@@ -842,12 +842,44 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         historyParams.topMargin = dp(10);
         root.addView(historyContainer, historyParams);
 
+        // Kredit pembuat + tautan GitHub. Versi diambil dari
+        // PackageInfo supaya footer tidak pernah basi.
+        String versionName = "";
+        try {
+            versionName = getPackageManager()
+                    .getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        TextView credit = text(
+                "NataScrape" + (versionName.isEmpty() ? "" : " v" + versionName)
+                        + "\nDibuat oleh Nata (Nataslamet) bersama Muse.",
+                13, COLOR_MUTED);
+        credit.setPadding(0, dp(28), 0, 0);
+        root.addView(credit);
+
+        TextView githubLink = text(
+                "GitHub: github.com/Nataslamet/NataScrape",
+                13, COLOR_ACCENT);
+        githubLink.setPadding(0, dp(6), 0, dp(6));
+        githubLink.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/Nataslamet/NataScrape")));
+                } catch (Exception e) {
+                    toast("Tidak ada browser untuk membuka GitHub.");
+                }
+            }
+        });
+        root.addView(githubLink);
+
         TextView footer = text(
-                "NataScrape v1.1.9 \u2022 tanpa iklan, tanpa login, tanpa tracking. "
+                "Tanpa iklan, tanpa login, tanpa tracking. "
                         + "Scraper bisa patah kalau platform mengubah halamannya; "
                         + "kalau error, salin log dan laporkan.",
                 12, COLOR_MUTED);
-        footer.setPadding(0, dp(24), 0, 0);
+        footer.setPadding(0, dp(8), 0, 0);
         root.addView(footer);
 
         return scroll;
