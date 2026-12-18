@@ -438,7 +438,7 @@ public final class DownloadManager {
                         }
                     });
             if (cancelled) throw new IOException("Dibatalkan");
-            sink.onProgress(40, "Membuat MP4 foto + audio");
+            sink.onProgress(35, "Membuat MP4 foto + audio");
             PhotoAudioMuxer.mux(imageTemp, audioTemp, dest,
                     new PhotoAudioMuxer.Progress() {
                         @Override

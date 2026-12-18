@@ -2,6 +2,8 @@ package com.nata.scraper;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Rect;
+import android.media.Image;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaExtractor;
@@ -20,12 +22,22 @@ import java.util.List;
  * mana pun (halaman web statusCode 10231 tanpa itemStruct; TikWM/
  * FreeAPI hanya memberi foto + file audio layar hitam).
  *
- * Video: H.264 baseline dari bitmap yang sama, 5 fps, sisi panjang
- * maks 1280, dimensi genap. Audio: track AAC disalin apa adanya
- * bila sumbernya AAC; format lain (mis. MP3) di-transcode ke AAC
- * supaya MP4-nya bisa dibuka WhatsApp/Galeri. Durasi mengikuti
- * audio, dibatasi 90 detik. Hasilnya jujur dilabeli pemanggil
- * sebagai foto + audio, bukan foto live gerak.
+ * Video: H.264 dari bitmap yang sama, 2 fps (gambarnya diam, fps
+ * tinggi cuma membebani encoder), sisi panjang maks 1280, dimensi
+ * genap, profil/level diserahkan ke encoder perangkat. Audio:
+ * track AAC disalin apa adanya bila sumbernya AAC; format lain
+ * (mis. MP3) di-transcode ke AAC supaya MP4-nya bisa dibuka
+ * WhatsApp/Galeri. Durasi mengikuti audio, dibatasi 90 detik.
+ * Hasilnya jujur dilabeli pemanggil sebagai foto + audio, bukan
+ * foto live gerak.
+ *
+ * v1.1.6: perbaikan stall di HP (stuck 30%). Progres sekarang
+ * monoton per tahap (audio 36-40, encode 40-85, simpan 85-98),
+ * frame diisi bulk per baris (sebelumnya byte-per-byte), output
+ * encoder dikuras habis tiap putaran, dan ada watchdog: kalau
+ * 20 detik tidak ada kemajuan, proses gagal dengan pesan jelas
+ * alih-alih menggantung selamanya. Batal dicek berkala di semua
+ * loop.
  */
 public final class PhotoAudioMuxer {
 
@@ -34,9 +46,11 @@ public final class PhotoAudioMuxer {
         boolean onProgress(int percent, String stage);
     }
 
-    private static final int FPS = 5;
+    private static final int FPS = 2;
     private static final long MAX_DURATION_US = 90_000_000L;
     private static final int MAX_LONG_SIDE = 1280;
+    private static final long STALL_TIMEOUT_MS = 20_000L;
+    private static final long PROGRESS_INTERVAL_MS = 400L;
 
     private PhotoAudioMuxer() {
     }
@@ -59,19 +73,65 @@ public final class PhotoAudioMuxer {
         long durationUs = 0;
     }
 
+    /** Watchdog + pelaporan progres berkala untuk loop codec. */
+    private static final class Guard {
+        private final Progress progress;
+        private long lastAdvanceMs = System.currentTimeMillis();
+        private long lastReportMs = 0;
+
+        Guard(Progress progress) {
+            this.progress = progress;
+        }
+
+        void advance() {
+            lastAdvanceMs = System.currentTimeMillis();
+        }
+
+        /**
+         * Lapor progres bila sudah waktunya; lempar IOException bila
+         * dibatalkan atau tidak ada kemajuan melewati batas stall.
+         */
+        void tick(int percent, String stage) throws IOException {
+            long now = System.currentTimeMillis();
+            if (now - lastAdvanceMs > STALL_TIMEOUT_MS) {
+                throw new IOException("Encoder berhenti merespons saat "
+                        + stage.toLowerCase()
+                        + " (20 detik tanpa kemajuan). Coba lagi ya.");
+            }
+            if (progress != null && now - lastReportMs >= PROGRESS_INTERVAL_MS) {
+                lastReportMs = now;
+                if (!progress.onProgress(percent, stage)) {
+                    throw new IOException("Dibatalkan");
+                }
+            }
+        }
+
+        void report(int percent, String stage) throws IOException {
+            lastReportMs = System.currentTimeMillis();
+            if (progress != null && !progress.onProgress(percent, stage)) {
+                throw new IOException("Dibatalkan");
+            }
+        }
+    }
+
     public static void mux(File imageFile, File audioFile, File outFile,
                            Progress progress) throws IOException {
+        Guard guard = new Guard(progress);
+        guard.report(36, "Menyiapkan audio");
         Bitmap bitmap = decodeScaled(imageFile);
         try {
-            Track audio = readAudio(audioFile, progress);
+            Track audio = readAudio(audioFile, guard);
             if (audio.samples.isEmpty()) {
                 throw new IOException("Audio tidak terbaca untuk digabung");
             }
             long durationUs = Math.min(
                     audio.durationUs > 0 ? audio.durationUs : 15_000_000L,
                     MAX_DURATION_US);
-            Track video = encodeVideo(bitmap, durationUs, progress);
-            writeMp4(outFile, video, audio, progress);
+            guard.report(40, "Membuat MP4 foto + audio");
+            Track video = encodeVideo(bitmap, durationUs, guard);
+            guard.report(85, "Menyimpan MP4 foto + audio");
+            writeMp4(outFile, video, audio, guard);
+            guard.report(98, "Menyimpan MP4 foto + audio");
         } finally {
             bitmap.recycle();
         }
@@ -116,16 +176,30 @@ public final class PhotoAudioMuxer {
         return scaled;
     }
 
-    /** Bitmap -> YUV420 planar (I420) sekali; frame-nya sama terus. */
-    private static byte[] toI420(Bitmap bitmap) {
+    /** Plane Y, U, V, dan UV interleaved (NV12) dari bitmap, sekali saja. */
+    private static final class FramePlanes {
+        byte[] y;
+        byte[] u;
+        byte[] v;
+        byte[] uvInterleaved;
+        int width;
+        int height;
+    }
+
+    private static FramePlanes toPlanes(Bitmap bitmap) {
         int width = bitmap.getWidth();
         int height = bitmap.getHeight();
         int[] pixels = new int[width * height];
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
-        byte[] yuv = new byte[width * height * 3 / 2];
+        FramePlanes planes = new FramePlanes();
+        planes.width = width;
+        planes.height = height;
+        planes.y = new byte[width * height];
+        planes.u = new byte[width * height / 4];
+        planes.v = new byte[width * height / 4];
+        planes.uvInterleaved = new byte[width * height / 2];
         int yIndex = 0;
-        int uIndex = width * height;
-        int vIndex = uIndex + width * height / 4;
+        int cIndex = 0;
         for (int j = 0; j < height; j++) {
             for (int i = 0; i < width; i++) {
                 int rgb = pixels[j * width + i];
@@ -133,16 +207,19 @@ public final class PhotoAudioMuxer {
                 int g = (rgb >> 8) & 0xff;
                 int b = rgb & 0xff;
                 int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
-                yuv[yIndex++] = (byte) clamp(y);
+                planes.y[yIndex++] = (byte) clamp(y);
                 if (j % 2 == 0 && i % 2 == 0) {
                     int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
                     int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
-                    yuv[uIndex++] = (byte) clamp(u);
-                    yuv[vIndex++] = (byte) clamp(v);
+                    planes.u[cIndex] = (byte) clamp(u);
+                    planes.v[cIndex] = (byte) clamp(v);
+                    planes.uvInterleaved[cIndex * 2] = (byte) clamp(u);
+                    planes.uvInterleaved[cIndex * 2 + 1] = (byte) clamp(v);
+                    cIndex++;
                 }
             }
         }
-        return yuv;
+        return planes;
     }
 
     private static int clamp(int value) {
@@ -152,21 +229,24 @@ public final class PhotoAudioMuxer {
     // ------------------------------------------------------------ video
 
     private static Track encodeVideo(Bitmap bitmap, long durationUs,
-                                     Progress progress) throws IOException {
+                                     Guard guard) throws IOException {
         int width = bitmap.getWidth();
         int height = bitmap.getHeight();
-        byte[] frame = toI420(bitmap);
+        FramePlanes planes = toPlanes(bitmap);
+        int frameBytes = width * height * 3 / 2;
         MediaFormat format = MediaFormat.createVideoFormat(
                 MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, 900_000);
+        // Gambar diam: bitrate moderat cukup, profil/level biar
+        // encoder perangkat yang memilih (memaksakan baseline+level
+        // tertentu bisa membuat sebagian encoder menolak/menggantung).
+        int bitRate = (int) Math.max(300_000,
+                Math.min(900_000, (long) width * height * FPS / 4));
+        format.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-        format.setInteger(MediaFormat.KEY_PROFILE,
-                MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-        format.setInteger(MediaFormat.KEY_LEVEL,
-                MediaCodecInfo.CodecProfileLevel.AVCLevel31);
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, frameBytes);
 
         MediaCodec codec = MediaCodec.createEncoderByType(
                 MediaFormat.MIMETYPE_VIDEO_AVC);
@@ -181,51 +261,56 @@ public final class PhotoAudioMuxer {
             boolean inputDone = false;
             boolean outputDone = false;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            guard.advance();
             while (!outputDone) {
-                if (!inputDone) {
+                // Kuras semua output yang tersedia dulu supaya
+                // encoder tidak kehabisan buffer output.
+                int outputIndex;
+                do {
+                    outputIndex = codec.dequeueOutputBuffer(info, 0);
+                    if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        track.format = codec.getOutputFormat();
+                        guard.advance();
+                    } else if (outputIndex >= 0) {
+                        ByteBuffer output = codec.getOutputBuffer(outputIndex);
+                        if (info.size > 0 && output != null
+                                && (info.flags
+                                        & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            byte[] data = new byte[info.size];
+                            output.position(info.offset);
+                            output.limit(info.offset + info.size);
+                            output.get(data);
+                            track.samples.add(new Sample(data,
+                                    info.presentationTimeUs, info.flags));
+                        }
+                        outputDone = (info.flags
+                                & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                        codec.releaseOutputBuffer(outputIndex, false);
+                        guard.advance();
+                    }
+                } while (outputIndex >= 0 && !outputDone);
+
+                if (!inputDone && !outputDone) {
                     int inputIndex = codec.dequeueInputBuffer(10_000);
                     if (inputIndex >= 0) {
                         if (sent >= totalFrames) {
                             codec.queueInputBuffer(inputIndex, 0, 0,
-                                    durationUs,
+                                    totalFrames * frameDurationUs,
                                     MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             inputDone = true;
                         } else {
-                            ByteBuffer input = codec.getInputBuffer(inputIndex);
-                            input.clear();
-                            fillImage(codec, inputIndex, frame, width, height,
-                                    input);
+                            fillInput(codec, inputIndex, planes);
                             codec.queueInputBuffer(inputIndex, 0,
-                                    frame.length, sent * frameDurationUs, 0);
+                                    frameBytes, sent * frameDurationUs, 0);
                             sent++;
-                            if (progress != null && sent % FPS == 0
-                                    && !progress.onProgress(
-                                            40 + sent * 40 / totalFrames,
-                                            "Membuat MP4 foto + audio")) {
-                                throw new IOException("Dibatalkan");
-                            }
                         }
+                        guard.advance();
                     }
                 }
-                int outputIndex = codec.dequeueOutputBuffer(info, 10_000);
-                if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    track.format = codec.getOutputFormat();
-                } else if (outputIndex >= 0) {
-                    ByteBuffer output = codec.getOutputBuffer(outputIndex);
-                    if (info.size > 0
-                            && (info.flags
-                                    & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                        byte[] data = new byte[info.size];
-                        output.position(info.offset);
-                        output.limit(info.offset + info.size);
-                        output.get(data);
-                        track.samples.add(new Sample(data,
-                                info.presentationTimeUs, info.flags));
-                    }
-                    outputDone = (info.flags
-                            & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                    codec.releaseOutputBuffer(outputIndex, false);
-                }
+                int percent = 40 + (int) (45L * Math.min(sent, totalFrames)
+                        / totalFrames);
+                guard.tick(percent, "Membuat MP4 foto + audio (frame "
+                        + Math.min(sent, totalFrames) + "/" + totalFrames + ")");
             }
         } finally {
             try { codec.stop(); } catch (Exception ignored) { }
@@ -239,43 +324,82 @@ public final class PhotoAudioMuxer {
     }
 
     /**
-     * Isi buffer input encoder dari frame I420, menghormati stride
-     * Image bila tersedia; fallback tulis planar langsung.
+     * Isi buffer input encoder dari plane yang sudah disiapkan,
+     * bulk per baris menghormati stride + crop Image. Fallback:
+     * tulis I420 planar langsung ke ByteBuffer.
      */
-    private static void fillImage(MediaCodec codec, int inputIndex,
-                                  byte[] frame, int width, int height,
-                                  ByteBuffer fallback) {
+    private static void fillInput(MediaCodec codec, int inputIndex,
+                                  FramePlanes planes) {
+        int width = planes.width;
+        int height = planes.height;
         try {
-            android.media.Image image = codec.getInputImage(inputIndex);
+            Image image = codec.getInputImage(inputIndex);
             if (image == null) throw new IllegalStateException("no image");
-            android.media.Image.Plane[] planes = image.getPlanes();
-            int ySize = width * height;
-            copyPlane(planes[0], frame, 0, width, height);
-            copyPlane(planes[1], frame, ySize, width / 2, height / 2);
-            copyPlane(planes[2], frame, ySize + ySize / 4,
-                    width / 2, height / 2);
+            Image.Plane[] imagePlanes = image.getPlanes();
+            Rect crop = image.getCropRect();
+            int cropLeft = crop == null ? 0 : crop.left;
+            int cropTop = crop == null ? 0 : crop.top;
+            copyPlane(imagePlanes[0], planes.y, width, height,
+                    cropLeft, cropTop);
+            if (imagePlanes[1].getPixelStride() == 2) {
+                // Semiplanar (NV12): U dan V selang-seling di plane 1.
+                copyInterleaved(imagePlanes[1], planes.uvInterleaved,
+                        width, height / 2, cropLeft, cropTop / 2);
+            } else {
+                copyPlane(imagePlanes[1], planes.u, width / 2, height / 2,
+                        cropLeft / 2, cropTop / 2);
+                copyPlane(imagePlanes[2], planes.v, width / 2, height / 2,
+                        cropLeft / 2, cropTop / 2);
+            }
         } catch (Exception e) {
-            fallback.put(frame);
+            ByteBuffer input = codec.getInputBuffer(inputIndex);
+            if (input == null) return;
+            input.clear();
+            input.put(planes.y);
+            input.put(planes.u);
+            input.put(planes.v);
         }
     }
 
-    private static void copyPlane(android.media.Image.Plane plane,
-                                  byte[] source, int sourceOffset,
-                                  int width, int height) {
+    private static void copyPlane(Image.Plane plane, byte[] source,
+                                  int width, int height,
+                                  int cropLeft, int cropTop) {
         ByteBuffer buffer = plane.getBuffer();
         int rowStride = plane.getRowStride();
         int pixelStride = plane.getPixelStride();
-        for (int row = 0; row < height; row++) {
-            for (int col = 0; col < width; col++) {
-                buffer.put(row * rowStride + col * pixelStride,
-                        source[sourceOffset + row * width + col]);
+        if (pixelStride == 1) {
+            for (int row = 0; row < height; row++) {
+                ByteBuffer slice = buffer.duplicate();
+                slice.position((cropTop + row) * rowStride + cropLeft);
+                slice.put(source, row * width, width);
             }
+        } else {
+            for (int row = 0; row < height; row++) {
+                int base = (cropTop + row) * rowStride
+                        + cropLeft * pixelStride;
+                for (int col = 0; col < width; col++) {
+                    buffer.put(base + col * pixelStride,
+                            source[row * width + col]);
+                }
+            }
+        }
+    }
+
+    private static void copyInterleaved(Image.Plane plane, byte[] source,
+                                        int rowBytes, int rows,
+                                        int cropLeft, int cropTop) {
+        ByteBuffer buffer = plane.getBuffer();
+        int rowStride = plane.getRowStride();
+        for (int row = 0; row < rows; row++) {
+            ByteBuffer slice = buffer.duplicate();
+            slice.position((cropTop + row) * rowStride + cropLeft);
+            slice.put(source, row * rowBytes, rowBytes);
         }
     }
 
     // ------------------------------------------------------------ audio
 
-    private static Track readAudio(File audioFile, Progress progress)
+    private static Track readAudio(File audioFile, Guard guard)
             throws IOException {
         MediaExtractor extractor = new MediaExtractor();
         try {
@@ -297,20 +421,25 @@ public final class PhotoAudioMuxer {
             extractor.selectTrack(trackIndex);
             String mime = format.getString(MediaFormat.KEY_MIME);
             if (MediaFormat.MIMETYPE_AUDIO_AAC.equals(mime)) {
-                return copyAudio(extractor, format, progress);
+                return copyAudio(extractor, format, guard);
             }
-            return transcodeAudio(extractor, format, progress);
+            return transcodeAudio(extractor, format, guard);
         } finally {
             extractor.release();
         }
     }
 
     private static Track copyAudio(MediaExtractor extractor,
-                                   MediaFormat format, Progress progress)
+                                   MediaFormat format, Guard guard)
             throws IOException {
         Track track = new Track();
         track.format = format;
-        ByteBuffer buffer = ByteBuffer.allocate(256 * 1024);
+        long declared = format.containsKey(MediaFormat.KEY_DURATION)
+                ? format.getLong(MediaFormat.KEY_DURATION) : 0;
+        ByteBuffer buffer = ByteBuffer.allocate(512 * 1024);
+        long lastPts = -1;
+        int stuckSamples = 0;
+        guard.advance();
         while (true) {
             buffer.clear();
             int size = extractor.readSampleData(buffer, 0);
@@ -324,24 +453,28 @@ public final class PhotoAudioMuxer {
             track.samples.add(new Sample(data, Math.max(0, pts),
                     extractor.getSampleFlags()));
             track.durationUs = Math.max(track.durationUs, pts);
-            if (!extractor.advance()) break;
-            if (progress != null && track.samples.size() % 200 == 0
-                    && !progress.onProgress(30, "Menyiapkan audio")) {
-                throw new IOException("Dibatalkan");
+            if (pts > lastPts) {
+                lastPts = pts;
+                stuckSamples = 0;
+                guard.advance();
+            } else if (++stuckSamples > 10_000) {
+                throw new IOException(
+                        "Track audio berhenti terbaca di tengah jalan");
             }
+            if (!extractor.advance()) break;
+            int percent = declared > 0
+                    ? 36 + (int) (4 * Math.min(pts, declared) / declared)
+                    : 38;
+            guard.tick(percent, "Menyiapkan audio");
         }
-        // Durasi track dari format bila ada (lebih akurat dari pts akhir).
-        if (format.containsKey(MediaFormat.KEY_DURATION)) {
-            long declared = format.getLong(MediaFormat.KEY_DURATION);
-            if (declared > 0) track.durationUs = declared;
-        }
+        if (declared > 0) track.durationUs = declared;
         return track;
     }
 
     /** Decode audio non-AAC (mis. MP3) lalu encode ulang ke AAC. */
     private static Track transcodeAudio(MediaExtractor extractor,
                                         MediaFormat inputFormat,
-                                        Progress progress) throws IOException {
+                                        Guard guard) throws IOException {
         int sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
         int channels = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
         MediaCodec decoder = MediaCodec.createDecoderByType(
@@ -364,6 +497,7 @@ public final class PhotoAudioMuxer {
             boolean decoderDone = false;
             boolean encoderDone = false;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            guard.advance();
             while (!encoderDone) {
                 if (!extractorDone) {
                     int index = decoder.dequeueInputBuffer(10_000);
@@ -381,6 +515,7 @@ public final class PhotoAudioMuxer {
                                     Math.max(0, extractor.getSampleTime()), 0);
                             extractor.advance();
                         }
+                        guard.advance();
                     }
                 }
                 if (!decoderDone) {
@@ -389,36 +524,27 @@ public final class PhotoAudioMuxer {
                         boolean eos = (info.flags
                                 & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
                         ByteBuffer pcm = decoder.getOutputBuffer(index);
-                        feedEncoder(encoder, pcm, info, eos);
+                        // Salin PCM dulu: feedEncoder bisa menguras
+                        // output encoder sambil menunggu input, dan
+                        // buffer decoder harus segera dilepas.
+                        byte[] pcmBytes = new byte[Math.max(0, info.size)];
+                        if (pcm != null && info.size > 0) {
+                            ByteBuffer slice = pcm.duplicate();
+                            slice.position(info.offset);
+                            slice.limit(info.offset + info.size);
+                            slice.get(pcmBytes);
+                        }
+                        long pts = info.presentationTimeUs;
                         decoder.releaseOutputBuffer(index, false);
                         decoderDone = eos;
+                        guard.advance();
+                        encoderDone = feedEncoder(encoder, pcmBytes, pts,
+                                eos, track, guard) || encoderDone;
                     }
                 }
-                int index = encoder.dequeueOutputBuffer(info, 10_000);
-                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    track.format = encoder.getOutputFormat();
-                } else if (index >= 0) {
-                    ByteBuffer output = encoder.getOutputBuffer(index);
-                    if (info.size > 0
-                            && (info.flags
-                                    & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                        byte[] data = new byte[info.size];
-                        output.position(info.offset);
-                        output.limit(info.offset + info.size);
-                        output.get(data);
-                        track.samples.add(new Sample(data,
-                                info.presentationTimeUs, info.flags));
-                        track.durationUs = Math.max(track.durationUs,
-                                info.presentationTimeUs);
-                    }
-                    encoderDone = (info.flags
-                            & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
-                    encoder.releaseOutputBuffer(index, false);
-                }
-                if (progress != null && track.samples.size() % 200 == 0
-                        && !progress.onProgress(30, "Menyiapkan audio")) {
-                    throw new IOException("Dibatalkan");
-                }
+                encoderDone = drainEncoder(encoder, track, guard)
+                        || encoderDone;
+                guard.tick(38, "Menyiapkan audio");
             }
         } finally {
             try { decoder.stop(); } catch (Exception ignored) { }
@@ -432,47 +558,91 @@ public final class PhotoAudioMuxer {
         return track;
     }
 
-    private static void feedEncoder(MediaCodec encoder, ByteBuffer pcm,
-                                    MediaCodec.BufferInfo info, boolean eos)
+    /** Kuras output encoder audio; @return true bila EOS tercapai. */
+    private static boolean drainEncoder(MediaCodec encoder, Track track,
+                                        Guard guard) {
+        boolean done = false;
+        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        int index;
+        do {
+            index = encoder.dequeueOutputBuffer(info, 0);
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                track.format = encoder.getOutputFormat();
+                guard.advance();
+            } else if (index >= 0) {
+                ByteBuffer output = encoder.getOutputBuffer(index);
+                if (info.size > 0 && output != null
+                        && (info.flags
+                                & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                    byte[] data = new byte[info.size];
+                    output.position(info.offset);
+                    output.limit(info.offset + info.size);
+                    output.get(data);
+                    track.samples.add(new Sample(data,
+                            info.presentationTimeUs, info.flags));
+                    track.durationUs = Math.max(track.durationUs,
+                            info.presentationTimeUs);
+                }
+                done = (info.flags
+                        & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                encoder.releaseOutputBuffer(index, false);
+                guard.advance();
+            }
+        } while (index >= 0 && !done);
+        return done;
+    }
+
+    /**
+     * Masukkan PCM ke encoder; sambil menunggu buffer input, output
+     * encoder tetap dikuras supaya tidak deadlock (penyebab klasik
+     * transcode menggantung). @return true bila encoder EOS.
+     */
+    private static boolean feedEncoder(MediaCodec encoder, byte[] pcm,
+                                       long ptsUs, boolean eos,
+                                       Track track, Guard guard)
             throws IOException {
-        int offset = info.offset;
-        int remaining = info.size;
-        while (remaining > 0 || eos) {
+        int offset = 0;
+        boolean encoderDone = false;
+        while (offset < pcm.length || eos) {
             int index = encoder.dequeueInputBuffer(10_000);
-            if (index < 0) continue;
+            if (index < 0) {
+                encoderDone = drainEncoder(encoder, track, guard)
+                        || encoderDone;
+                guard.tick(38, "Menyiapkan audio");
+                continue;
+            }
             ByteBuffer input = encoder.getInputBuffer(index);
             input.clear();
-            int chunk = Math.min(remaining, input.capacity());
+            int chunk = Math.min(pcm.length - offset, input.capacity());
             if (chunk > 0) {
-                ByteBuffer slice = pcm.duplicate();
-                slice.position(offset);
-                slice.limit(offset + chunk);
-                input.put(slice);
+                input.put(pcm, offset, chunk);
                 offset += chunk;
-                remaining -= chunk;
             }
-            boolean last = eos && remaining == 0;
-            encoder.queueInputBuffer(index, 0, chunk,
-                    info.presentationTimeUs,
+            boolean last = eos && offset >= pcm.length;
+            encoder.queueInputBuffer(index, 0, chunk, ptsUs,
                     last ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
-            if (remaining == 0) break;
+            guard.advance();
+            if (offset >= pcm.length) break;
         }
+        return encoderDone;
     }
 
     // ------------------------------------------------------------ mux
 
     private static void writeMp4(File outFile, Track video, Track audio,
-                                 Progress progress) throws IOException {
+                                 Guard guard) throws IOException {
         MediaMuxer muxer = new MediaMuxer(outFile.getAbsolutePath(),
                 MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+        boolean stopped = false;
         try {
             int videoTrack = muxer.addTrack(video.format);
             int audioTrack = muxer.addTrack(audio.format);
             muxer.start();
             int vi = 0;
             int ai = 0;
-            int total = video.samples.size() + audio.samples.size();
+            int total = Math.max(1, video.samples.size() + audio.samples.size());
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            guard.advance();
             while (vi < video.samples.size() || ai < audio.samples.size()) {
                 boolean takeVideo = ai >= audio.samples.size()
                         || (vi < video.samples.size()
@@ -488,16 +658,17 @@ public final class PhotoAudioMuxer {
                 muxer.writeSampleData(takeVideo ? videoTrack : audioTrack,
                         ByteBuffer.wrap(sample.data), info);
                 int done = vi + ai;
-                if (progress != null && done % 100 == 0
-                        && !progress.onProgress(
-                                80 + done * 20 / Math.max(1, total),
-                                "Menyimpan MP4 foto + audio")) {
-                    throw new IOException("Dibatalkan");
+                if (done % 50 == 0) {
+                    guard.advance();
+                    guard.tick(85 + done * 13 / total,
+                            "Menyimpan MP4 foto + audio");
                 }
             }
             muxer.stop();
+            stopped = true;
         } finally {
             muxer.release();
+            if (!stopped && outFile.exists()) outFile.delete();
         }
     }
 }
