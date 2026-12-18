@@ -3,6 +3,7 @@ package com.nata.scraper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -120,14 +121,73 @@ public final class Http {
         }
     }
 
+    /** Cookie jar sebagai header Cookie (untuk dibawa ke unduhan media). */
+    public String cookieHeader() {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : cookies.entrySet()) {
+            if (sb.length() > 0) sb.append("; ");
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    /** Isi cookie jar dari header Cookie sesi analisis. */
+    public void setCookies(String header) {
+        if (header == null) return;
+        for (String pair : header.split(";")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) cookies.put(pair.substring(0, eq).trim(),
+                    pair.substring(eq + 1).trim());
+        }
+    }
+
+    /** POST JSON (API Cobalt publik), respons teks. */
+    public Response postJson(String url, String json) throws IOException {
+        HttpURLConnection conn = open(url, UA_DESKTOP, null, false);
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json");
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        conn.setFixedLengthStreamingMode(body.length);
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write(body);
+        }
+        int status = conn.getResponseCode();
+        storeCookies(conn);
+        String text = readText(conn, status);
+        String type = conn.getContentType();
+        conn.disconnect();
+        return new Response(status, text, url, type);
+    }
+
     /** Buka koneksi GET untuk streaming download; pemanggil yang menutup. */
     public HttpURLConnection openStream(String url, String referer) throws IOException {
+        return openStream(url, referer, null, null, null);
+    }
+
+    /**
+     * Seperti openStream, tapi UA + cookie sesi analisis ikut dibawa dan
+     * status HTTP tiap hop dicatat ke log (tanpa URL bertanda tangan).
+     * CDN TikTok memberi 403 untuk unduhan playAddr tanpa cookie sesi
+     * analisis (terbukti dari VM 18 Des 2026: tanpa cookie 403 di semua
+     * UA, dengan cookie analisis 206).
+     */
+    public HttpURLConnection openStream(String url, String referer,
+                                        String userAgent, String cookie,
+                                        List<String> log) throws IOException {
+        if (cookie != null && !cookie.isEmpty()) setCookies(cookie);
+        String ua = userAgent == null || userAgent.isEmpty()
+                ? UA_DESKTOP : userAgent;
         String current = url;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            HttpURLConnection conn = open(current, UA_DESKTOP, referer, false);
+            HttpURLConnection conn = open(current, ua, referer, false);
             conn.setInstanceFollowRedirects(false);
             int status = conn.getResponseCode();
             storeCookies(conn);
+            if (log != null) {
+                log.add("Unduhan hop " + (hop + 1) + ": HTTP " + status
+                        + " dari " + redact(current));
+            }
             if (status == 301 || status == 302 || status == 303
                     || status == 307 || status == 308) {
                 String location = conn.getHeaderField("Location");

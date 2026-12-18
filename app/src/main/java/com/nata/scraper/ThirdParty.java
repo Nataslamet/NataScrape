@@ -3,38 +3,49 @@ package com.nata.scraper;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Jalur cadangan pihak ketiga (kayak Mori), pilihan user 18 Des 2026.
- *
- * Hanya dipakai kalau scraping langsung gagal, dan hanya untuk layanan
- * yang terbukti merespons tanpa API key/login dari VM riset:
- * TikTok via TikWM (www.tikwm.com/api). Instagram TIDAK punya jalur
- * pihak ketiga di sini: kandidat SnapInsta/FastDL/InDown/Cobalt tidak
- * terbukti dari VM (koneksi ditutup / butuh auth), jadi tidak dikarang.
- *
- * Konsekuensi privasi: link yang dianalisis + IP HP terkirim ke server
- * layanan itu. Bisa dimatikan lewat saklar di layar utama.
+ * Hanya dipakai kalau scraping langsung gagal, dan hanya layanan yang
+ * terbukti merespons tanpa API key/login dari VM riset (18 Des 2026,
+ * URL media dicek range 200/206):
+ * - TikTok: TikWM -> FreeAPI (sumbernya sendiri TikWM) -> Cobalt publik
+ *   (co.otomir23.me). SaveReelsFast TikTok tidak dipakai (media 403).
+ * - Instagram: Cobalt publik (reel contoh DhDZ4JSzXCV range 206;
+ *   halaman/embed IG shell kosong, FreeAPI 500, vxinstagram 404).
+ * - Facebook: SaveReelsFast -> Cobalt publik.
+ * - X: FxTwitter -> Cobalt publik.
+ * Tidak terbukti, tidak diimplementasi: TiklyDown, Douyin.wtf,
+ * TikMate, LoveTik, SSSTik/SnapTik, SnapInsta/SaveIG/InDown/FastDL,
+ * cobaltapi.cjs.nz, vx/ddinstagram.
+ * Privasi: link + IP HP terkirim ke server layanan itu; saklar di
+ * layar utama bisa mematikan; hasil dilabeli layanan yang dipakai.
  */
 public final class ThirdParty {
 
     private static final String PREFS = "natascrape-settings";
     private static final String KEY_ENABLED = "third_party_fallback";
+    private static final String COBALT = "https://co.otomir23.me/";
 
     private ThirdParty() {
     }
 
-    /** Default nyala sesuai pilihan Nata; saklar di UI bisa mematikan. */
     public static boolean isEnabled(Context context) {
-        SharedPreferences prefs =
-                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return prefs.getBoolean(KEY_ENABLED, true);
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_ENABLED, true);
     }
 
     public static void setEnabled(Context context, boolean enabled) {
@@ -42,103 +53,387 @@ public final class ThirdParty {
                 .edit().putBoolean(KEY_ENABLED, enabled).apply();
     }
 
-    /**
-     * TikTok via TikWM. Melempar ScrapeException dengan log gabungan
-     * (log jalur langsung + log pihak ketiga) kalau gagal juga.
-     */
-    public static Models.ScrapeResult tiktokViaTikwm(
-            String url, Models.ScrapeException directError)
+    public static Models.ScrapeResult tiktokChain(
+            final String url, Models.ScrapeException directError)
             throws Models.ScrapeException {
-        Models.ScrapeResult result = new Models.ScrapeResult("TikTok", url);
-        if (directError != null) result.log.addAll(directError.log);
-        result.addLog("Jalur langsung gagal, mencoba server pihak ketiga "
-                + "TikWM (link dikirim ke server mereka)");
-        try {
-            String api = "https://www.tikwm.com/api/?hd=1&url="
-                    + URLEncoder.encode(url, "UTF-8");
-            Http.Response resp = new Http().getApi(api);
-            result.addLog("TikWM HTTP " + resp.status);
-            if (!resp.ok()) {
-                throw new IllegalStateException("HTTP " + resp.status);
+        final Chain chain = new Chain("TikTok", url, directError);
+        Models.ScrapeResult r = chain.tryService("TikWM", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return tiktokViaTikwm(url, chain.result);
             }
-            JSONObject json = new JSONObject(resp.body);
-            int code = json.optInt("code", -1);
-            JSONObject data = json.optJSONObject("data");
-            if (code != 0 || data == null) {
-                throw new IllegalStateException("TikWM code " + code
-                        + " " + json.optString("msg"));
+        });
+        if (r != null) return r;
+        r = chain.tryService("FreeAPI", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return tiktokViaFreeApi(url, chain.result);
             }
-            result.title = data.optString("title");
-            JSONObject author = data.optJSONObject("author");
-            if (author != null) {
-                String nick = author.optString("nickname");
-                String unique = author.optString("unique_id");
-                result.author = nick.isEmpty() ? unique
-                        : (unique.isEmpty() ? nick : nick + " (@" + unique + ")");
+        });
+        if (r != null) return r;
+        r = chain.tryService("Cobalt publik", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return viaCobalt(url, chain.result);
             }
-            result.thumbnail = data.optString("cover");
-            long duration = data.optLong("duration", -1);
-            result.durationSec = duration > 0 ? duration : -1;
-            result.note = "Hasil via server pihak ketiga (TikWM) — "
-                    + "link dikirim ke server mereka.";
+        });
+        if (r != null) return r;
+        throw chain.failure("Coba lagi nanti, atau pakai NataDL untuk link ini.");
+    }
 
-            Set<String> seen = new HashSet<>();
-            addOption(result, seen, data.optString("hdplay"),
-                    "Video MP4 • HD (diklaim tanpa watermark oleh TikWM)",
-                    Models.Kind.VIDEO, "mp4");
-            addOption(result, seen, data.optString("play"),
-                    "Video MP4 • standar (diklaim tanpa watermark oleh TikWM)",
-                    Models.Kind.VIDEO, "mp4");
-            addOption(result, seen, data.optString("wmplay"),
-                    "Video MP4 • versi watermark (dari TikWM)",
-                    Models.Kind.VIDEO, "mp4");
-            addOption(result, seen, data.optString("music"),
-                    "Audio MP3 • musik latar (dari TikWM)",
-                    Models.Kind.AUDIO, "mp3");
-            // Slide foto: images[] bila ada.
-            org.json.JSONArray images = data.optJSONArray("images");
-            if (images != null) {
-                for (int i = 0; i < images.length(); i++) {
-                    String img = images.optString(i);
-                    if (!img.isEmpty() && seen.add(img)) {
-                        result.options.add(new Models.MediaOption(
-                                "Foto " + (i + 1) + " (dari TikWM)", img,
-                                Models.Kind.IMAGE, "jpg", false,
-                                "https://www.tikwm.com/"));
+    public static Models.ScrapeResult instagramChain(
+            final String url, Models.ScrapeException directError)
+            throws Models.ScrapeException {
+        final Chain chain = new Chain("Instagram (beta)", url, directError);
+        Models.ScrapeResult r = chain.tryService("Cobalt publik",
+                new Service() {
+                    @Override public Models.ScrapeResult run() throws Exception {
+                        return viaCobalt(url, chain.result);
                     }
+                });
+        if (r != null) return r;
+        throw chain.failure("Coba postingan publik lain, atau pakai NataDL.");
+    }
+
+    public static Models.ScrapeResult facebookChain(
+            final String url, Models.ScrapeException directError)
+            throws Models.ScrapeException {
+        final Chain chain = new Chain("Facebook", url, directError);
+        Models.ScrapeResult r = chain.tryService("SaveReelsFast",
+                new Service() {
+                    @Override public Models.ScrapeResult run() throws Exception {
+                        return facebookViaSaveReelsFast(url, chain.result);
+                    }
+                });
+        if (r != null) return r;
+        r = chain.tryService("Cobalt publik", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return viaCobalt(url, chain.result);
+            }
+        });
+        if (r != null) return r;
+        throw chain.failure("Coba lagi nanti, atau pakai NataDL untuk link ini.");
+    }
+
+    public static Models.ScrapeResult xChain(
+            final String url, Models.ScrapeException directError)
+            throws Models.ScrapeException {
+        final Chain chain = new Chain("X/Twitter", url, directError);
+        Models.ScrapeResult r = chain.tryService("FxTwitter", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return xViaFxTwitter(url, chain.result);
+            }
+        });
+        if (r != null) return r;
+        r = chain.tryService("Cobalt publik", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return viaCobalt(url, chain.result);
+            }
+        });
+        if (r != null) return r;
+        throw chain.failure("Coba lagi nanti, atau pakai NataDL untuk link ini.");
+    }
+
+    private interface Service {
+        Models.ScrapeResult run() throws Exception;
+    }
+
+    private static final class Chain {
+        final Models.ScrapeResult result;
+        final Models.ScrapeException directError;
+        final List<String> failures = new ArrayList<>();
+
+        Chain(String platform, String url,
+              Models.ScrapeException directError) {
+            this.result = new Models.ScrapeResult(platform, url);
+            this.directError = directError;
+            if (directError != null) result.log.addAll(directError.log);
+        }
+
+        Models.ScrapeResult tryService(String name, Service service) {
+            result.addLog("Jalur langsung gagal, mencoba server pihak "
+                    + "ketiga " + name + " (link dikirim ke server mereka)");
+            try {
+                Models.ScrapeResult r = service.run();
+                if (r.options.isEmpty()) {
+                    throw new IllegalStateException("respons tanpa URL media");
                 }
+                result.addLog(name + " berhasil: " + r.options.size()
+                        + " pilihan media");
+                return r;
+            } catch (Exception e) {
+                result.addLog(name + " gagal: " + e.getMessage());
+                failures.add(name + " (" + e.getMessage() + ")");
+                return null;
             }
-            if (result.options.isEmpty()) {
-                throw new IllegalStateException(
-                        "respons TikWM tanpa URL media");
-            }
-            result.addLog("TikWM berhasil: " + result.options.size()
-                    + " pilihan media");
-            return result;
-        } catch (Exception e) {
-            result.addLog("TikWM gagal: " + e.getMessage());
+        }
+
+        Models.ScrapeException failure(String advice) {
             String directMsg = directError == null ? ""
                     : directError.getMessage() + " ";
-            throw new Models.ScrapeException("TikTok", url,
-                    directMsg + "Jalur cadangan pihak ketiga (TikWM) juga "
-                            + "gagal (" + e.getMessage() + "). Coba lagi "
-                            + "nanti, atau pakai NataDL untuk link ini.",
-                    result.log);
+            StringBuilder sb = new StringBuilder(directMsg);
+            sb.append("Jalur cadangan pihak ketiga juga gagal: ");
+            for (int i = 0; i < failures.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(failures.get(i));
+            }
+            sb.append(". ").append(advice);
+            return new Models.ScrapeException(result.platform,
+                    result.sourceUrl, sb.toString(), result.log);
         }
+    }
+
+    private static Models.ScrapeResult tiktokViaTikwm(
+            String url, Models.ScrapeResult result) throws Exception {
+        Http.Response resp = new Http().getApi(
+                "https://www.tikwm.com/api/?hd=1&url="
+                        + URLEncoder.encode(url, "UTF-8"));
+        result.addLog("TikWM HTTP " + resp.status);
+        if (!resp.ok()) throw new IllegalStateException("HTTP " + resp.status);
+        JSONObject json = new JSONObject(resp.body);
+        JSONObject data = json.optJSONObject("data");
+        if (json.optInt("code", -1) != 0 || data == null) {
+            throw new IllegalStateException("TikWM code "
+                    + json.optInt("code", -1) + " " + json.optString("msg"));
+        }
+        result.title = data.optString("title");
+        JSONObject author = data.optJSONObject("author");
+        if (author != null) {
+            String nick = author.optString("nickname");
+            String unique = author.optString("unique_id");
+            result.author = nick.isEmpty() ? unique
+                    : (unique.isEmpty() ? nick : nick + " (@" + unique + ")");
+        }
+        result.thumbnail = data.optString("cover");
+        long duration = data.optLong("duration", -1);
+        result.durationSec = duration > 0 ? duration : -1;
+        result.note = "Hasil via server pihak ketiga (TikWM) — "
+                + "link dikirim ke server mereka.";
+        // TikWM tidak memberi width/height, hanya ukuran file, dan
+        // hdplay tidak selalu lebih besar (uji: hd 1,92 MB < play
+        // 1,96 MB). Urutkan + labeli dari ukuran nyata, tanpa angka
+        // resolusi karangan ("1280p" untuk portrait 720x1280).
+        List<Object[]> videos = new ArrayList<>();
+        videos.add(new Object[]{data.optString("hdplay"),
+                data.optLong("hd_size", 0),
+                "HD (diklaim tanpa watermark oleh TikWM)"});
+        videos.add(new Object[]{data.optString("play"),
+                data.optLong("size", 0),
+                "standar (diklaim tanpa watermark oleh TikWM)"});
+        videos.add(new Object[]{data.optString("wmplay"),
+                data.optLong("wm_size", 0),
+                "versi watermark (dari TikWM)"});
+        Collections.sort(videos, new Comparator<Object[]>() {
+            @Override public int compare(Object[] a, Object[] b) {
+                return Long.compare((Long) b[1], (Long) a[1]);
+            }
+        });
+        Set<String> seen = new HashSet<>();
+        for (Object[] v : videos) {
+            String size = sizeLabel((Long) v[1]);
+            addOption(result, seen, (String) v[0],
+                    "Video MP4 • " + v[2] + (size.isEmpty() ? "" : " • " + size),
+                    Models.Kind.VIDEO, "mp4", "https://www.tikwm.com/");
+        }
+        addOption(result, seen, data.optString("music"),
+                "Audio MP3 • musik latar (dari TikWM)",
+                Models.Kind.AUDIO, "mp3", "https://www.tikwm.com/");
+        JSONArray images = data.optJSONArray("images");
+        if (images != null) {
+            for (int i = 0; i < images.length(); i++) {
+                String img = images.optString(i);
+                if (!img.isEmpty() && seen.add(img)) {
+                    result.options.add(new Models.MediaOption(
+                            "Foto " + (i + 1) + " (dari TikWM)", img,
+                            Models.Kind.IMAGE, "jpg", false,
+                            "https://www.tikwm.com/"));
+                }
+            }
+        }
+        return result;
+    }
+
+    private static Models.ScrapeResult tiktokViaFreeApi(
+            String url, Models.ScrapeResult result) throws Exception {
+        Http.Response resp = new Http().getApi(
+                "https://freeapi.pro/api/alldl?url="
+                        + URLEncoder.encode(url, "UTF-8"));
+        result.addLog("FreeAPI HTTP " + resp.status);
+        JSONObject json = new JSONObject(resp.body);
+        JSONObject info = json.optJSONObject("mediaInfo");
+        if (!json.optBoolean("success") || info == null) {
+            throw new IllegalStateException("FreeAPI: "
+                    + json.optString("message", "gagal"));
+        }
+        result.title = info.optString("title");
+        result.thumbnail = info.optString("thumbnail");
+        String source = info.optString("source");
+        result.note = "Hasil via server pihak ketiga (FreeAPI"
+                + (source.isEmpty() ? "" : ", sumber " + source)
+                + ") — link dikirim ke server mereka.";
+        Set<String> seen = new HashSet<>();
+        addOption(result, seen, info.optString("videoUrl"),
+                "Video MP4 (dari FreeAPI)", Models.Kind.VIDEO, "mp4",
+                "https://www.tiktok.com/");
+        addOption(result, seen, info.optString("musicUrl"),
+                "Audio MP3 • musik latar (dari FreeAPI)",
+                Models.Kind.AUDIO, "mp3", "https://www.tiktok.com/");
+        return result;
+    }
+
+    private static Models.ScrapeResult viaCobalt(
+            String url, Models.ScrapeResult result) throws Exception {
+        JSONObject payload = new JSONObject();
+        payload.put("url", url);
+        Http.Response resp = new Http().postJson(COBALT, payload.toString());
+        result.addLog("Cobalt publik HTTP " + resp.status);
+        JSONObject json = new JSONObject(resp.body);
+        String status = json.optString("status");
+        if ("picker".equals(status)) {
+            JSONArray picker = json.optJSONArray("picker");
+            if (picker != null) {
+                for (int i = 0; i < picker.length(); i++) {
+                    JSONObject item = picker.optJSONObject(i);
+                    if (item == null) continue;
+                    boolean photo = "photo".equals(item.optString("type"));
+                    if (result.thumbnail.isEmpty()) {
+                        result.thumbnail = item.optString("thumb");
+                    }
+                    result.options.add(new Models.MediaOption(
+                            (photo ? "Foto " : "Video MP4 ")
+                                    + (picker.length() > 1 ? (i + 1) + " " : "")
+                                    + "(dari Cobalt publik)",
+                            item.optString("url"),
+                            photo ? Models.Kind.IMAGE : Models.Kind.VIDEO,
+                            photo ? "jpg" : "mp4", false, null));
+                }
+            }
+        } else if (("redirect".equals(status) || "tunnel".equals(status))
+                && !json.optString("url").isEmpty()) {
+            boolean audio = json.optString("filename")
+                    .toLowerCase(Locale.US).endsWith(".mp3");
+            result.options.add(new Models.MediaOption(
+                    (audio ? "Audio MP3" : "Video MP4")
+                            + " (dari Cobalt publik)",
+                    json.optString("url"),
+                    audio ? Models.Kind.AUDIO : Models.Kind.VIDEO,
+                    audio ? "mp3" : "mp4", false, null));
+        } else {
+            JSONObject error = json.optJSONObject("error");
+            throw new IllegalStateException("Cobalt status " + status
+                    + (error == null ? "" : " " + error.optString("code")));
+        }
+        result.note = "Hasil via server pihak ketiga (Cobalt publik "
+                + "co.otomir23.me) — link dikirim ke server mereka.";
+        return result;
+    }
+
+    private static Models.ScrapeResult facebookViaSaveReelsFast(
+            String url, Models.ScrapeResult result) throws Exception {
+        Http.Response resp = new Http().getApi(
+                "https://www.savereelsfast.com/api/public/extract?url="
+                        + URLEncoder.encode(url, "UTF-8"));
+        result.addLog("SaveReelsFast HTTP " + resp.status);
+        JSONObject json = new JSONObject(resp.body);
+        JSONObject data = json.optJSONObject("data");
+        if (!json.optBoolean("success") || data == null) {
+            JSONObject error = json.optJSONObject("error");
+            throw new IllegalStateException("SaveReelsFast: "
+                    + (error == null ? "gagal" : error.optString("code")));
+        }
+        result.title = data.optString("title");
+        result.author = data.optString("author");
+        result.thumbnail = data.optString("thumbnail");
+        long duration = data.optLong("duration", -1);
+        result.durationSec = duration > 0 ? duration : -1;
+        result.note = "Hasil via server pihak ketiga (SaveReelsFast) — "
+                + "link dikirim ke server mereka.";
+        Set<String> seen = new HashSet<>();
+        // Field quality layanan ini ("1280p" portrait) tidak ditampilkan.
+        addOption(result, seen, data.optString("video_url"),
+                "Video MP4 (dari SaveReelsFast)", Models.Kind.VIDEO, "mp4",
+                "https://www.facebook.com/");
+        addOption(result, seen, data.optString("audio_url"),
+                "Audio (dari SaveReelsFast)", Models.Kind.AUDIO, "mp3",
+                "https://www.facebook.com/");
+        JSONArray items = data.optJSONArray("items");
+        if (items != null) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item != null) {
+                    addOption(result, seen, item.optString("url"),
+                            "Media " + (i + 1) + " (dari SaveReelsFast)",
+                            Models.Kind.VIDEO, "mp4",
+                            "https://www.facebook.com/");
+                }
+            }
+        }
+        return result;
+    }
+
+    private static Models.ScrapeResult xViaFxTwitter(
+            String url, Models.ScrapeResult result) throws Exception {
+        Matcher m = Pattern.compile("(?:x|twitter)\\.com/[^/]+/status/(\\d+)")
+                .matcher(url);
+        if (!m.find()) throw new IllegalStateException("bukan link status X");
+        Http.Response resp = new Http().getApi(
+                "https://api.fxtwitter.com/status/" + m.group(1));
+        result.addLog("FxTwitter HTTP " + resp.status);
+        JSONObject tweet = new JSONObject(resp.body).optJSONObject("tweet");
+        if (tweet == null) throw new IllegalStateException("FxTwitter tanpa tweet");
+        result.title = tweet.optString("text");
+        JSONObject author = tweet.optJSONObject("author");
+        if (author != null) {
+            result.author = author.optString("name")
+                    + (author.optString("screen_name").isEmpty() ? ""
+                    : " (@" + author.optString("screen_name") + ")");
+        }
+        result.note = "Hasil via server pihak ketiga (FxTwitter) — "
+                + "link dikirim ke server mereka.";
+        JSONObject media = tweet.optJSONObject("media");
+        Set<String> seen = new HashSet<>();
+        JSONArray videos = media == null ? null : media.optJSONArray("videos");
+        if (videos != null) {
+            for (int i = 0; i < videos.length(); i++) {
+                JSONObject v = videos.optJSONObject(i);
+                if (v == null) continue;
+                if (result.thumbnail.isEmpty()) {
+                    result.thumbnail = v.optString("thumbnail_url");
+                }
+                long millis = (long) (v.optDouble("duration", 0) * 1000);
+                if (millis > 0 && result.durationSec < 0) {
+                    result.durationSec = millis / 1000;
+                }
+                int w = v.optInt("width", 0);
+                int h = v.optInt("height", 0);
+                addOption(result, seen, v.optString("url"),
+                        "Video MP4" + (w > 0 && h > 0 ? " • " + w + "x" + h : "")
+                                + " (dari FxTwitter)",
+                        Models.Kind.VIDEO, "mp4", "https://x.com/");
+            }
+        }
+        JSONArray photos = media == null ? null : media.optJSONArray("photos");
+        if (photos != null) {
+            for (int i = 0; i < photos.length(); i++) {
+                JSONObject photo = photos.optJSONObject(i);
+                if (photo != null) {
+                    addOption(result, seen, photo.optString("url"),
+                            "Foto " + (i + 1) + " (dari FxTwitter)",
+                            Models.Kind.IMAGE, "jpg", "https://x.com/");
+                }
+            }
+        }
+        return result;
     }
 
     private static void addOption(Models.ScrapeResult result, Set<String> seen,
                                   String media, String label,
-                                  Models.Kind kind, String ext) {
+                                  Models.Kind kind, String ext, String referer) {
         if (media == null || media.isEmpty()) return;
         String absolute = media.startsWith("/")
                 ? "https://www.tikwm.com" + media : media;
         if (!seen.add(absolute)) return;
         result.options.add(new Models.MediaOption(label, absolute, kind, ext,
-                false, "https://www.tikwm.com/"));
+                false, referer));
     }
 
-    /** Label ukuran file ramah, dipakai label varian TikTok langsung. */
     static String sizeLabel(long bytes) {
         if (bytes <= 0) return "";
         return String.format(Locale.US, "%.1f MB", bytes / 1048576.0);

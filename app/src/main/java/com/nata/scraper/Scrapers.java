@@ -22,9 +22,12 @@ import java.util.regex.Pattern;
 /**
  * Scraper per platform, porting prototipe riset Python (18 Des 2026).
  * Prinsip: tanpa login, tanpa API key. Scraping langsung dari HP ke
- * platform-nya selalu dicoba dulu; khusus TikTok, kalau jalur langsung
- * gagal dan saklar pihak ketiga nyala, ada fallback via TikWM
- * (lihat ThirdParty.java) — pilihan user 18 Des 2026.
+ * platform-nya selalu dicoba dulu; kalau gagal dan saklar pihak
+ * ketiga nyala, ada rantai fallback layanan pihak ketiga yang
+ * terbukti dari VM (TikTok: TikWM -> FreeAPI -> Cobalt publik;
+ * Instagram: Cobalt publik; Facebook: SaveReelsFast -> Cobalt;
+ * X: FxTwitter -> Cobalt) — lihat ThirdParty.java, pilihan user
+ * 18 Des 2026.
  *
  * Jalur yang terbukti dari VM riset: TikTok (JSON rehydration), X
  * (sindikasi embed), Facebook (embed plugin), Pinterest (og + pinimg),
@@ -57,16 +60,37 @@ public final class Scrapers {
                     return tiktok(url);
                 } catch (Models.ScrapeException directError) {
                     if (!thirdPartyEnabled) throw directError;
-                    return ThirdParty.tiktokViaTikwm(url, directError);
+                    return ThirdParty.tiktokChain(url, directError);
                 }
             }
-            if (host.equals("x.com") || host.endsWith("twitter.com")) return twitterX(url);
+            if (host.equals("x.com") || host.endsWith("twitter.com")) {
+                try {
+                    return twitterX(url);
+                } catch (Models.ScrapeException directError) {
+                    if (!thirdPartyEnabled) throw directError;
+                    return ThirdParty.xChain(url, directError);
+                }
+            }
             if (host.endsWith("facebook.com") || host.equals("fb.watch")
-                    || host.endsWith("fb.com")) return facebook(url);
+                    || host.endsWith("fb.com")) {
+                try {
+                    return facebook(url);
+                } catch (Models.ScrapeException directError) {
+                    if (!thirdPartyEnabled) throw directError;
+                    return ThirdParty.facebookChain(url, directError);
+                }
+            }
             if (host.contains("pinterest.") || host.equals("pin.it")) return pinterest(url);
             if (host.endsWith("reddit.com") || host.equals("redd.it")) return reddit(url);
             if (host.endsWith("soundcloud.com")) return soundcloud(url);
-            if (host.endsWith("instagram.com")) return instagram(url);
+            if (host.endsWith("instagram.com")) {
+                try {
+                    return instagram(url);
+                } catch (Models.ScrapeException directError) {
+                    if (!thirdPartyEnabled) throw directError;
+                    return ThirdParty.instagramChain(url, directError);
+                }
+            }
             if (host.endsWith("youtube.com") || host.equals("youtu.be")) {
                 throw fail("YouTube", url,
                         "YouTube tidak didukung NataScrape (tanpa pihak ketiga "
@@ -141,6 +165,8 @@ public final class Scrapers {
         attempts.add(new String[]{"URL asli desktop", url, Http.UA_DESKTOP, "0", ""});
 
         JSONObject item = null;
+        String successUa = Http.UA_MOBILE;
+        String successCookie = "";
         String canonical = "";
         boolean sawSmallPage = false;
         boolean sawLoginWall = false;
@@ -177,6 +203,10 @@ public final class Scrapers {
                                 : "tidak ada"));
                 if (found != null) {
                     item = found;
+                    // UA + cookie sesi ini wajib ikut ke unduhan media:
+                    // CDN TikTok memberi 403 tanpa cookie analisis.
+                    successUa = ua;
+                    successCookie = http.cookieHeader();
                     break;
                 }
                 // URL kanonis baru ketahuan setelah redirect link pendek
@@ -290,9 +320,9 @@ public final class Scrapers {
             int height = play == null ? 0 : play.optInt("Height", 0);
             if (width > 0 && height > 0) {
                 label.append(" \u2022 ").append(width).append('x').append(height);
-            } else if (height > 0) {
-                label.append(" \u2022 ").append(height).append('p');
             }
+            // Tanpa lebar+tinggi asli tidak ada angka resolusi:
+            // label "1280p" untuk portrait 720x1280 menyesatkan.
             long bitrate = bitrateOf(v);
             if (bitrate > 0) {
                 label.append(" \u2022 ").append(String.format(Locale.US,
@@ -308,18 +338,20 @@ public final class Scrapers {
             }
             variantNo++;
             result.options.add(new Models.MediaOption(label.toString(), media,
-                    Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/"));
+                    Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/",
+                        successUa, successCookie));
         }
         String playAddr = video.optString("playAddr");
         if (!playAddr.isEmpty() && seen.add(playAddr)) {
             result.options.add(new Models.MediaOption("Video MP4 \u2022 standar (playAddr TikTok)", playAddr,
-                    Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/"));
+                    Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/",
+                        successUa, successCookie));
         }
         String downloadAddr = video.optString("downloadAddr");
         if (!downloadAddr.isEmpty() && seen.add(downloadAddr)) {
             result.options.add(new Models.MediaOption("Video MP4 \u2022 versi unduhan resmi TikTok (mungkin ada watermark)",
                     downloadAddr, Models.Kind.VIDEO, "mp4", false,
-                    "https://www.tiktok.com/"));
+                    "https://www.tiktok.com/", successUa, successCookie));
         }
         // Slide foto.
         JSONObject imagePost = item.optJSONObject("imagePost");
@@ -333,7 +365,8 @@ public final class Scrapers {
                     if (!media.isEmpty() && seen.add(media)) {
                         result.options.add(new Models.MediaOption(
                                 "Foto " + (i + 1), media, Models.Kind.IMAGE,
-                                extOf(media, "jpg"), false, "https://www.tiktok.com/"));
+                                extOf(media, "jpg"), false, "https://www.tiktok.com/",
+                                successUa, successCookie));
                     }
                 }
             }
@@ -343,7 +376,7 @@ public final class Scrapers {
                 && seen.add(music.optString("playUrl"))) {
             result.options.add(new Models.MediaOption("Audio MP3 • musik latar",
                     music.optString("playUrl"), Models.Kind.AUDIO, "mp3", false,
-                    "https://www.tiktok.com/"));
+                    "https://www.tiktok.com/", successUa, successCookie));
         }
 
         if (result.options.isEmpty()) {

@@ -448,7 +448,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.addView(buttonRow, rowParams);
 
         final Switch thirdPartySwitch = new Switch(this);
-        thirdPartySwitch.setText("Cadangan pihak ketiga (TikWM) kalau TikTok gagal"
+        thirdPartySwitch.setText("Cadangan pihak ketiga (TikWM/FreeAPI/Cobalt/dll) kalau jalur langsung gagal"
                 + " \u2014 link dikirim ke server mereka");
         thirdPartySwitch.setTextColor(COLOR_TEXT);
         thirdPartySwitch.setTextSize(14);

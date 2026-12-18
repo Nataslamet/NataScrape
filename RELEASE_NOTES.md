@@ -1,49 +1,55 @@
-# NataScrape v1.1.0
+# NataScrape v1.1.1
 
-Jalur cadangan pihak ketiga kayak Mori, atas pilihan Nata (18 Desember
-2026, setelah dijelaskan bahwa link-nya akan terlihat server pihak
-ketiga), plus label pilihan TikTok yang lebih jelas.
+Rantai cadangan pihak ketiga diperluas (Nata: "cuma dari TikWM kah?
+gada yg lain?"), perbaikan unduhan TikTok jalur langsung, dan label
+kualitas yang jujur.
 
 ## Yang baru
 
-- **Cadangan TikTok via TikWM**: scraping langsung tetap dicoba dulu.
-  Hanya kalau gagal, aplikasi mengirim link ke API publik TikWM
-  (`www.tikwm.com/api`, tanpa API key/login) dan menampilkan hasilnya
-  dengan label jelas "via server pihak ketiga (TikWM) — link dikirim
-  ke server mereka", termasuk di log. Pilihan format apa adanya dari
-  respons TikWM: HD dan standar yang **diklaim tanpa watermark oleh
-  TikWM** (klaim layanan itu, bukan jaminan aplikasi ini), versi
-  watermark, musik MP3, dan foto slide bila ada.
-- **Saklar di layar utama** untuk mematikan cadangan pihak ketiga
-  (default nyala sesuai pilihan Nata). Mati = murni scraping langsung
-  seperti v1.0.x.
-- **Label pilihan TikTok langsung diperbaiki**: sekarang menampilkan
-  resolusi (mis. 720x1280), bitrate Mbps, codec (H.264/H.265), dan
-  ukuran file, diurutkan kualitas tertinggi di atas — varian
-  se-resolusi tidak lagi tampil duplikat membingungkan. Label mentah
-  "downloadAddr" diganti "versi unduhan resmi TikTok (mungkin ada
-  watermark)". Akar masalah label lama: field JSON-nya `Bitrate`,
-  bukan `BitRate`, jadi bitrate tidak pernah terbaca.
+- **Bukan cuma TikWM lagi.** Scraping langsung tetap dicoba dulu;
+  kalau gagal dan saklar pihak ketiga nyala, rantainya:
+  - TikTok: **TikWM → FreeAPI → Cobalt publik** (`co.otomir23.me`,
+    instance komunitas Cobalt). FreeAPI sumbernya sendiri mengaku
+    TikWM, jadi dia cadangan kalau TikWM langsung tidak terjangkau.
+  - Instagram: **Cobalt publik**. Reel contoh yang gagal di jalur
+    langsung (halaman/embed Instagram shell kosong tanpa media)
+    terbukti mengembalikan URL media yang bisa diunduh lewat sini.
+  - Facebook: **SaveReelsFast → Cobalt publik**.
+  - X/Twitter: **FxTwitter → Cobalt publik**.
+  Hasil selalu dilabeli layanan yang dipakai, di UI dan log.
+- **Unduhan TikTok jalur langsung diperbaiki.** Akar masalahnya:
+  CDN TikTok memberi HTTP 403 untuk unduhan file tanpa cookie sesi
+  analisis (terbukti: tanpa cookie 403 di semua User-Agent, dengan
+  cookie analisis 206). Sekarang cookie + User-Agent sesi analisis
+  yang sukses ikut dibawa ke unduhan, dan status HTTP unduhan
+  dicatat di log.
+- **Label kualitas jujur.** Tidak ada lagi format "1280p" untuk
+  video portrait 720x1280 — resolusi selalu WxH asli. TikWM tidak
+  memberi dimensi, jadi pilihannya diurutkan dan dilabeli dari
+  ukuran file nyata; hdplay tidak selalu lebih besar dari play
+  (contoh uji: HD 1,92 MB, standar 1,96 MB), jadi yang terbesar
+  tampil di atas.
 
 ## Catatan jujur
 
-- Data yang terkirim saat cadangan dipakai: **link TikTok + alamat IP
-  HP** ke server TikWM. Platform lain tidak pernah memakai pihak
-  ketiga.
-- **Instagram tidak punya jalur pihak ketiga** di versi ini: kandidat
-  SnapInsta/FastDL/InDown tidak merespons dari komputer riset
-  (koneksi ditutup) dan Cobalt butuh auth, jadi tidak dikarang.
-  Instagram tetap beta scraping langsung.
-- TikWM terbukti dari komputer riset untuk link contoh
-  `vt.tiktok.com/ZSGxTwBxT` (respons berisi URL media HD/standar/
-  musik yang range-nya 200), tapi **belum terbukti di HP** sampai
-  dicoba di Galaxy A56. Kalau gagal, tekan Salin log dan laporkan —
-  log mencatat layanan yang dipakai dan statusnya.
+- Data yang terkirim saat cadangan dipakai: **link + alamat IP HP**
+  ke server layanan yang dipakai (TikWM/FreeAPI/Cobalt publik/
+  SaveReelsFast/FxTwitter sesuai platform). Saklar di layar utama
+  mematikan semuanya.
+- Instance Cobalt publik dijalankan komunitas, bukan NataScrape;
+  ketersediaannya tidak dijamin dan bisa berubah/berhenti.
+- Layanan yang dicoba tapi tidak terbukti dan tidak dipakai:
+  TiklyDown, Douyin.wtf, TikMate, LoveTik, SSSTik/SnapTik,
+  SnapInsta/SaveIG/InDown/FastDL, SaveReelsFast untuk TikTok
+  (URL medianya 403), vx/ddinstagram.
+- Semua jalur baru terbukti dari komputer riset (URL media dicek
+  range 200/206), **belum terbukti di HP** sampai dicoba di
+  Galaxy A56. Kalau gagal, tekan Salin log dan laporkan.
 - Watermark tetap tidak diklaim mutlak tanpa watermark.
 
 ## File
 
-- `NataScrape-v1.1.0.apk` — universal (semua arsitektur CPU),
+- `NataScrape-v1.1.1.apk` — universal (semua arsitektur CPU),
   Android 8 ke atas, ditandatangani keystore yang sama dengan
-  v1.0/v1.0.1/v1.0.2 jadi bisa langsung menimpa instalasi lama tanpa
-  uninstall. Pengaturan saklar tersimpan di aplikasi.
+  versi sebelumnya jadi bisa langsung menimpa instalasi lama
+  tanpa uninstall.

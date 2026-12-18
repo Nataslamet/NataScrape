@@ -201,7 +201,7 @@ public final class DownloadManager {
                             if (temp.renameTo(renamed)) temp = renamed;
                         }
                     } else {
-                        downloadDirect(option, temp);
+                        downloadDirect(scraped, option, temp);
                     }
                     if (cancelled) throw new IOException("Dibatalkan");
                     if (temp.length() == 0) {
@@ -254,10 +254,25 @@ public final class DownloadManager {
         });
     }
 
-    private void downloadDirect(Models.MediaOption option, File dest)
+    private void downloadDirect(final Models.ScrapeResult scraped,
+                                Models.MediaOption option, File dest)
             throws IOException {
         Http http = new Http();
-        HttpURLConnection conn = http.openStream(option.url, option.referer);
+        // UA + cookie sesi analisis ikut: CDN TikTok 403 tanpa cookie.
+        // Status HTTP tiap hop masuk log supaya gagal berikutnya jelas.
+        final java.util.List<String> downloadLog = new ArrayList<>();
+        downloadLog.add("Unduhan pilihan: " + option.label);
+        HttpURLConnection conn;
+        try {
+            conn = http.openStream(option.url, option.referer,
+                    option.userAgent, option.cookie, downloadLog);
+        } finally {
+            scraped.log.addAll(downloadLog);
+            final String logText = scraped.logText();
+            post(new Runnable() {
+                @Override public void run() { lastLog = logText; }
+            });
+        }
         activeConnection = conn;
         try {
             long total = conn.getContentLengthLong();

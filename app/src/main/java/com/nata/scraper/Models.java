@@ -19,15 +19,27 @@ public final class Models {
         public final String ext;
         public final boolean hls;
         public final String referer;
+        /** UA sesi analisis yang sukses (null = default desktop). */
+        public final String userAgent;
+        /** Cookie sesi analisis; CDN TikTok menolak unduhan tanpa ini (403). */
+        public final String cookie;
 
         public MediaOption(String label, String url, Kind kind, String ext,
                            boolean hls, String referer) {
+            this(label, url, kind, ext, hls, referer, null, null);
+        }
+
+        public MediaOption(String label, String url, Kind kind, String ext,
+                           boolean hls, String referer, String userAgent,
+                           String cookie) {
             this.label = label;
             this.url = url;
             this.kind = kind;
             this.ext = ext;
             this.hls = hls;
             this.referer = referer;
+            this.userAgent = userAgent;
+            this.cookie = cookie;
         }
     }
 

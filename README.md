@@ -3,16 +3,18 @@
 Downloader Android berbasis **scraping langsung di HP** — tempel/share link,
 aplikasi membaca halaman platform-nya, mencari alamat file media aslinya,
 lalu mengunduhnya ke galeri/pemutar musik. Tanpa iklan, tanpa login,
-tanpa tracking. Scraping langsung selalu dicoba dulu; khusus TikTok,
-kalau jalur langsung gagal ada **cadangan via server pihak ketiga
-(TikWM)** kayak Mori — itu pilihan pemilik aplikasi, dan bisa dimatikan
-lewat saklar di layar utama (lihat bagian Privasi).
+tanpa tracking. Scraping langsung selalu dicoba dulu; kalau gagal ada
+**rantai cadangan via server pihak ketiga** kayak Mori (TikTok:
+TikWM → FreeAPI → Cobalt publik; Instagram: Cobalt publik; Facebook:
+SaveReelsFast → Cobalt; X: FxTwitter → Cobalt) — itu pilihan pemilik
+aplikasi, dan bisa dimatikan lewat saklar di layar utama (lihat
+bagian Privasi).
 
 Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.1.0 (versionCode 4)
+- Package: `com.nata.scraper`, versi 1.1.1 (versionCode 5)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±53 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -31,7 +33,7 @@ Berdasarkan uji scraping langsung tanpa login/API key/pihak ketiga
 | Pinterest | og tags + varian pinimg | Foto sampai varian terbesar yang ada (1200x); `/originals/` hanya kalau terbukti hidup |
 | Reddit | JSON publik / embed → v.redd.it | Video HLS per resolusi, foto & galeri |
 | SoundCloud | api-v2 + client_id dinamis | Progressive/HLS; track Go+ mungkin hanya preview; playlist belum didukung |
-| Instagram | Embed/og tags | **Beta**: sering kena login wall, error ditampilkan apa adanya |
+| Instagram | Embed/og tags, cadangan Cobalt publik | **Beta** jalur langsung (sering shell login kosong); kalau gagal dan saklar nyala, dicoba lewat instance Cobalt publik |
 
 Sengaja **tidak** didukung: YouTube, Spotify, Apple Music, Threads —
 tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
@@ -58,16 +60,18 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
    diberi nomor.
 6. **Riwayat** — daftar download selesai (judul, platform, format,
    tanggal, lokasi), ketuk untuk membuka file, tombol hapus riwayat.
-7. **Cadangan pihak ketiga (TikTok)** — kalau scraping langsung TikTok
-   gagal, aplikasi mencoba API publik TikWM dan melabeli hasilnya
-   "via server pihak ketiga (TikWM)". Saklar di layar utama bisa
-   mematikannya (default nyala).
+7. **Cadangan pihak ketiga berantai** — kalau scraping langsung
+   gagal, aplikasi mencoba layanan pihak ketiga yang terbukti
+   (TikTok: TikWM → FreeAPI → Cobalt publik; Instagram: Cobalt
+   publik; Facebook: SaveReelsFast → Cobalt; X: FxTwitter → Cobalt)
+   dan melabeli hasilnya dengan layanan yang dipakai. Saklar di
+   layar utama bisa mematikannya (default nyala).
 8. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.1.0.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.1.1.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -111,10 +115,15 @@ menimpa versi lama tanpa uninstall.
   setelah link TikTok dicoba lagi di HP. Hasil gabungan segmen HLS
   (terutama video Reddit `.ts`) juga perlu dites pemutarannya di
   galeri.
-- TikTok: pilihan file dilabeli apa adanya (resolusi, bitrate Mbps,
-  codec, ukuran); **tidak diklaim tanpa watermark** karena belum
-  terverifikasi visual. Label "diklaim tanpa watermark oleh TikWM"
-  adalah klaim layanan itu, bukan jaminan aplikasi ini.
+- TikTok: pilihan file dilabeli apa adanya (resolusi asli WxH —
+  tidak pernah format "1280p" untuk portrait 720x1280 — bitrate
+  Mbps, codec, ukuran); **tidak diklaim tanpa watermark** karena
+  belum terverifikasi visual. TikWM tidak memberi dimensi, jadi
+  pilihannya diurutkan/dilabeli dari ukuran file nyata (hdplay tidak
+  selalu lebih besar dari play). Unduhan jalur langsung membawa
+  cookie + User-Agent sesi analisis karena CDN TikTok memberi 403
+  tanpa cookie itu (terbukti dari komputer riset); status HTTP
+  unduhan dicatat di log.
 - Satu download dalam satu waktu, belum ada antrean/jadwal/playlist.
 
 ## Privasi
@@ -123,17 +132,17 @@ Tidak ada server NataScrape, tidak ada analytics/tracking, tidak ada
 akun. Riwayat download disimpan lokal di aplikasi.
 
 Satu pengecualian, atas pilihan pemilik aplikasi (18 Desember 2026,
-setelah dijelaskan konsekuensinya): **cadangan pihak ketiga TikTok via
-TikWM** (`www.tikwm.com/api`). Jalur ini hanya dipakai kalau scraping
-langsung TikTok gagal. Saat dipakai, **link TikTok yang kamu analisis
-dan alamat IP HP kamu terkirim ke server TikWM**, sama seperti Mori
-mengirim link ke layanan downloader pihak ketiga. Hasilnya dilabeli
-jelas di aplikasi dan log. Matikan saklar "Cadangan pihak ketiga
-(TikWM)" di layar utama kalau tidak mau — aplikasi kembali murni
-scraping langsung. Platform lain tidak pernah memakai pihak ketiga;
-Instagram tidak punya jalur pihak ketiga di aplikasi ini karena
-kandidat layanannya (SnapInsta/FastDL/InDown/Cobalt) tidak terbukti
-bisa dipakai tanpa login/API key saat diuji.
+setelah dijelaskan konsekuensinya): **rantai cadangan pihak ketiga**
+kayak Mori. Jalur ini hanya dipakai kalau scraping langsung gagal,
+dan hanya layanan yang terbukti dari komputer riset: TikWM dan
+FreeAPI (sumbernya TikWM) untuk TikTok, instance Cobalt publik
+`co.otomir23.me` (TikTok/Instagram/Facebook/X), SaveReelsFast
+(Facebook), FxTwitter (X). Saat dipakai, **link yang kamu analisis
+dan alamat IP HP kamu terkirim ke server layanan itu**. Hasilnya
+dilabeli jelas di aplikasi dan log. Matikan saklar cadangan pihak
+ketiga di layar utama kalau tidak mau — aplikasi kembali murni
+scraping langsung. Instance Cobalt publik dijalankan komunitas,
+bukan NataScrape; ketersediaannya tidak dijamin.
 
 ## Kontributor
 
@@ -150,8 +159,9 @@ Kode NataScrape orisinal, dilisensikan **GPL-3.0** (lihat `LICENSE`).
 Jalur scraping per platform dipilih berdasarkan riset mandiri
 (uji langsung tanpa login/API key/pihak ketiga, Desember 2026);
 Mori (coflyn/Mori, GPL-3.0) hanya referensi fitur — tidak ada kode
-Mori yang disalin. Sejak v1.1.0 NataScrape punya satu jalur cadangan
-pihak ketiga (TikWM untuk TikTok) meniru cara Mori, atas pilihan
+Mori yang disalin. Sejak v1.1.0 NataScrape punya jalur cadangan
+pihak ketiga meniru cara Mori (v1.1.1: rantai TikWM/FreeAPI/Cobalt
+publik/SaveReelsFast/FxTwitter sesuai platform), atas pilihan
 pemilik aplikasi; implementasinya orisinal dan bisa dimatikan.
 
 Unduh hanya konten yang kamu punya hak untuk menyimpannya, dan patuhi
