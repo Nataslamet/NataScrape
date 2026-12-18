@@ -3,6 +3,7 @@ package com.nata.scraper;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -18,8 +19,9 @@ import java.io.OutputStream;
 import java.util.Locale;
 
 /**
- * Menyalin hasil download ke folder publik: video -> Movies/NataScrape,
- * audio -> Music/NataScrape, foto -> Pictures/NataScrape.
+ * Menyalin hasil download ke folder publik: video -> Movies/<folder>,
+ * audio -> Music/<folder>, foto -> Pictures/<folder> (folder bisa
+ * diganti user di pengaturan, default NataScrape).
  * Android 10+ memakai MediaStore (tanpa izin storage); Android lama
  * menyalin langsung. Kalau keduanya gagal, file disimpan di folder
  * eksternal aplikasi supaya hasil download tidak hilang.
@@ -43,11 +45,64 @@ public final class MediaSaver {
     private MediaSaver() {
     }
 
+    // ------------------------------------------------- folder simpan (v1.3.0)
+
+    private static final String PREFS = "natascrape-settings";
+    private static final String KEY_FOLDER = "save_folder";
+    public static final String DEFAULT_FOLDER = "NataScrape";
+
+    /** Nama subfolder tujuan di Movies/Music/Pictures (default NataScrape). */
+    public static String saveFolder(Context context) {
+        String saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_FOLDER, DEFAULT_FOLDER);
+        String clean = sanitizeFolderName(saved);
+        return clean.isEmpty() ? DEFAULT_FOLDER : clean;
+    }
+
+    /**
+     * Simpan nama folder pilihan user. Mengembalikan nama yang
+     * tersimpan, atau "" bila tidak valid (pemanggil menampilkan
+     * pesan). Kosong = kembali ke default NataScrape.
+     */
+    public static String setSaveFolder(Context context, String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().remove(KEY_FOLDER).apply();
+            return DEFAULT_FOLDER;
+        }
+        String clean = sanitizeFolderName(raw);
+        if (clean.isEmpty()) return "";
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_FOLDER, clean).apply();
+        return clean;
+    }
+
+    /**
+     * Nama folder aman: huruf/angka/spasi/-/_/. saja, tanpa pemisah
+     * path, bukan "." atau "..", maks 40 char. "" = tidak valid.
+     */
+    static String sanitizeFolderName(String raw) {
+        if (raw == null) return "";
+        String cleaned = raw.trim()
+                .replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (cleaned.equals(".") || cleaned.equals("..")) return "";
+        cleaned = cleaned.replaceAll("^\\.+|\\.+$", "").trim();
+        if (cleaned.length() > 40) cleaned = cleaned.substring(0, 40).trim();
+        return cleaned;
+    }
+
+    /** Label lokasi simpan untuk UI, mis. "Pictures/NataScrape". */
+    public static String folderLabel(Context context, Models.Kind kind) {
+        return folderFor(kind, saveFolder(context));
+    }
+
     public static Result save(Context context, File source, Models.Kind kind)
             throws IOException {
         String fileName = sanitizeFileName(source.getName());
         String mime = mimeFor(fileName, kind);
-        String folder = folderFor(kind);
+        String folder = folderFor(kind, saveFolder(context));
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 return saveViaMediaStore(context, source, fileName, mime, folder, kind);
@@ -56,7 +111,7 @@ public final class MediaSaver {
         } catch (Exception e) {
             File base = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
             if (base == null) base = context.getFilesDir();
-            File dir = new File(base, "NataScrape");
+            File dir = new File(base, saveFolder(context));
             if (!dir.exists()) dir.mkdirs();
             File dest = uniqueFile(dir, fileName);
             copy(source, dest);
@@ -65,14 +120,14 @@ public final class MediaSaver {
         }
     }
 
-    private static String folderFor(Models.Kind kind) {
+    private static String folderFor(Models.Kind kind, String subfolder) {
         switch (kind) {
             case AUDIO:
-                return "Music/NataScrape";
+                return "Music/" + subfolder;
             case IMAGE:
-                return "Pictures/NataScrape";
+                return "Pictures/" + subfolder;
             default:
-                return "Movies/NataScrape";
+                return "Movies/" + subfolder;
         }
     }
 
@@ -135,14 +190,14 @@ public final class MediaSaver {
                 break;
         }
         File base = Environment.getExternalStoragePublicDirectory(publicDir);
-        File dir = new File(base, "NataScrape");
+        File dir = new File(base, saveFolder(context));
         if (!dir.exists()) dir.mkdirs();
         File dest = uniqueFile(dir, fileName);
         copy(source, dest);
         MediaScannerConnection.scanFile(context, new String[]{dest.getAbsolutePath()},
                 new String[]{mime}, null);
         return new Result(Uri.fromFile(dest),
-                folderFor(kind) + "/" + dest.getName(), dest.getName(), mime);
+                folderFor(kind, saveFolder(context)) + "/" + dest.getName(), dest.getName(), mime);
     }
 
     static String sanitizeFileName(String name) {

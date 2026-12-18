@@ -15,7 +15,7 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.2.0 (versionCode 14)
+- Package: `com.nata.scraper`, versi 1.3.0 (versionCode 15)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±65 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -95,19 +95,38 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
    audio). Jadi untuk slide banyak foto ada pilihan **Slideshow
    foto + audio (MP4 dibuat di HP, bukan foto live ori)**: tiap
    foto tampil 3 detik digabung audio di perangkat.
-9. **Salin log** — kalau scraper patah, tombol ini menyalin log
+9. **Antrean banyak link** — tempel beberapa link sekaligus (satu
+   per baris/spasi) lalu tekan Analisis: semuanya dianalisis +
+   diunduh berurutan dengan kualitas tertinggi yang tersedia per
+   link (carousel foto diunduh semua), progres per link + keseluruhan,
+   satu link gagal tidak menghentikan sisanya, ada tombol Batalkan
+   antrean dan ringkasan akhir. Riwayat link + download tetap tercatat.
+10. **Cek update** — tombol Cek update membandingkan versi terpasang
+    dengan rilis terbaru GitHub `Nataslamet/NataScrape`; cek otomatis
+    paling sering sekali sehari saat aplikasi dibuka dan diam saja
+    bila gagal. Bila ada versi baru, muncul tombol Unduh update.
+11. **Bagikan hasil** — setelah unduhan selesai ada tombol Bagikan
+    hasil (satu file atau banyak file sekaligus) ke aplikasi lain.
+12. **Folder simpan bisa diganti** — nama subfolder di
+    Movies/Music/Pictures bisa diubah di pengaturan (default
+    `NataScrape`, nama divalidasi aman).
+13. **Audio saja IG/FB/X** — hasil video Instagram/Facebook/X punya
+    pilihan **Audio saja (M4A, diekstrak dari video di HP)**: trek
+    audio diekstrak tanpa transcode. Hanya bisa bila codec-nya AAC
+    dan videonya memang punya trek audio; selain itu error-nya jujur.
+14. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.2.0.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.3.0.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
 3. Tekan **Analisis**, pilih kualitas/format, tekan **Download**.
 4. Boleh pindah aplikasi / matikan layar; progress ada di notifikasi.
 5. Hasilnya ada di galeri (video/foto) atau pemutar musik (audio),
-   folder `NataScrape`.
+   folder `NataScrape` (atau folder pilihanmu).
 
 ## Cara build
 

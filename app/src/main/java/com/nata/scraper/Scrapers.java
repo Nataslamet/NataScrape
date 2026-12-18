@@ -57,7 +57,44 @@ public final class Scrapers {
         // Carousel/slide dari jalur mana pun: tempel ukuran foto yang
         // terdeteksi dari header ke label (sekali saja, dijaga di sana).
         ThirdParty.enrichImageOptions(result);
+        addAudioOnlyOption(result);
         return result;
+    }
+
+    /**
+     * Pilihan "Audio saja" untuk Instagram/Facebook/X: server mereka
+     * tidak memberi URL audio terpisah, jadi opsi ini menunjuk file
+     * video terbaik dan trek audionya diekstrak di HP jadi M4A
+     * (tanpa transcode, hanya bila codec-nya AAC — lihat
+     * AudioExtractor). Tidak ditambahkan bila sudah ada opsi audio
+     * asli atau tidak ada video sama sekali (mis. carousel foto).
+     */
+    static void addAudioOnlyOption(Models.ScrapeResult result) {
+        String platform = result.platform == null ? "" : result.platform;
+        if (!platform.startsWith("Instagram")
+                && !platform.startsWith("Facebook")
+                && !platform.startsWith("X")) {
+            return;
+        }
+        Models.MediaOption bestVideo = null;
+        for (Models.MediaOption option : result.options) {
+            if (option.kind == Models.Kind.AUDIO) return;
+            if (option.kind == Models.Kind.VIDEO && !option.isComposite()) {
+                if (bestVideo == null
+                        || option.sizeBytes > bestVideo.sizeBytes) {
+                    bestVideo = option;
+                }
+            }
+        }
+        if (bestVideo == null) return;
+        Models.MediaOption audio = new Models.MediaOption(
+                "Audio saja (M4A, diekstrak dari video di HP)",
+                bestVideo.url, Models.Kind.AUDIO, "m4a", bestVideo.hls,
+                bestVideo.referer, bestVideo.userAgent, bestVideo.cookie);
+        audio.extractAudio = true;
+        result.options.add(audio);
+        result.addLog("Opsi audio saja ditambahkan (ekstrak trek audio "
+                + "dari video di HP, tanpa transcode)");
     }
 
     private static Models.ScrapeResult scrapeInternal(String url,

@@ -34,6 +34,11 @@ public final class Models {
          */
         public String compositeImageUrl = "";
         public String compositeAudioUrl = "";
+        /**
+         * Audio saja dari video (IG/FB/X): url menunjuk file video,
+         * trek audionya diekstrak di HP jadi M4A tanpa transcode.
+         */
+        public boolean extractAudio = false;
         /** Slideshow: semua URL foto (bila >1, komposit slideshow). */
         public final java.util.List<String> compositeImageUrls =
                 new java.util.ArrayList<>();
@@ -108,6 +113,27 @@ public final class Models {
             for (String line : log) sb.append("- ").append(line).append('\n');
             return sb.toString();
         }
+    }
+
+    private static final java.util.regex.Pattern URL_PATTERN =
+            java.util.regex.Pattern.compile(
+                    "https?://[^\\s<>\"'']+",
+                    java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** Semua link dari teks (pisah baris/spasi), tanpa duplikat. */
+    public static List<String> extractUrls(String text) {
+        List<String> urls = new ArrayList<>();
+        if (text == null) return urls;
+        java.util.regex.Matcher matcher = URL_PATTERN.matcher(text);
+        while (matcher.find()) {
+            String url = matcher.group();
+            while (url.length() > 0
+                    && ").,;:!?".indexOf(url.charAt(url.length() - 1)) >= 0) {
+                url = url.substring(0, url.length() - 1);
+            }
+            if (!url.isEmpty() && !urls.contains(url)) urls.add(url);
+        }
+        return urls;
     }
 
     /** Error scraping dengan pesan Bahasa Indonesia + jejak log. */

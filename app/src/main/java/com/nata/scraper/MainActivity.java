@@ -37,6 +37,7 @@ import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,7 +70,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Button downloadButton;
     private Button downloadAllButton;
     private Button cancelButton;
+    private Button shareButton;
     private Button copyLogButton;
+    private EditText folderInput;
+    private TextView folderHint;
+    private TextView updateText;
+    private Button updateDownloadButton;
+    private String updateUrl = "";
     private LinearLayout infoCard;
     private ImageView thumbnailView;
     private TextView infoTitle;
@@ -95,6 +102,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         setContentView(buildUi());
         handleIntent(getIntent(), true);
         refresh();
+        if (UpdateChecker.autoCheckDue(this)) checkUpdate(false);
     }
 
     @Override
@@ -136,20 +144,29 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 if (cs != null) shared = cs.toString();
             }
         }
-        String url = extractUrl(shared);
-        if (url != null) {
-            urlInput.setText(url);
-            urlInput.setSelection(url.length());
-            if (autoAnalyze && !manager.isBusy()) manager.analyze(url);
+        List<String> urls = extractUrls(shared);
+        if (!urls.isEmpty()) {
+            String joined = joinLines(urls);
+            urlInput.setText(joined);
+            urlInput.setSelection(joined.length());
+            if (autoAnalyze && !manager.isBusy()) {
+                if (urls.size() > 1) {
+                    requestDownloadPermissions();
+                    manager.startQueue(urls);
+                } else {
+                    manager.analyze(urls.get(0));
+                }
+            }
         }
     }
 
     private void autoFillFromClipboard() {
         if (urlInput.getText().toString().trim().length() > 0) return;
-        String url = extractUrl(readClipboard());
-        if (url != null) {
-            urlInput.setText(url);
-            urlInput.setSelection(url.length());
+        List<String> urls = extractUrls(readClipboard());
+        if (!urls.isEmpty()) {
+            String joined = joinLines(urls);
+            urlInput.setText(joined);
+            urlInput.setSelection(joined.length());
         }
     }
 
@@ -183,14 +200,32 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         return null;
     }
 
+    static List<String> extractUrls(String text) {
+        return Models.extractUrls(text);
+    }
+
+    private static String joinLines(List<String> urls) {
+        StringBuilder sb = new StringBuilder();
+        for (String url : urls) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(url);
+        }
+        return sb.toString();
+    }
+
     // ------------------------------------------------------------ aksi
 
     private void onPasteClicked() {
         String clipboard = readClipboard();
-        String url = extractUrl(clipboard);
-        if (url != null) {
-            urlInput.setText(url);
-            urlInput.setSelection(url.length());
+        List<String> urls = extractUrls(clipboard);
+        if (!urls.isEmpty()) {
+            String joined = joinLines(urls);
+            urlInput.setText(joined);
+            urlInput.setSelection(joined.length());
+            if (urls.size() > 1) {
+                toast(urls.size() + " link ditempel. Tekan Analisis "
+                        + "buat unduh semuanya berurutan.");
+            }
         } else if (clipboard != null && !clipboard.trim().isEmpty()) {
             urlInput.setText(clipboard.trim());
             toast("Clipboard ditempel, tapi sepertinya bukan link.");
@@ -211,8 +246,86 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     }
 
     private void onAnalyzeClicked() {
-        String url = currentUrlOrWarn();
-        if (url != null) manager.analyze(url);
+        List<String> urls = extractUrls(urlInput.getText().toString());
+        if (urls.isEmpty()) {
+            toast("Masukkan link yang valid dulu (diawali https://).");
+            return;
+        }
+        if (urls.size() > 1) {
+            requestDownloadPermissions();
+            manager.startQueue(urls);
+        } else {
+            manager.analyze(urls.get(0));
+        }
+    }
+
+    /** Bagikan file hasil unduhan terakhir (satu atau banyak). */
+    private void onShareClicked() {
+        List<MediaSaver.Result> saved;
+        synchronized (manager.lastSaved) {
+            saved = new ArrayList<>(manager.lastSaved);
+        }
+        if (saved.isEmpty()) {
+            toast("Belum ada hasil unduhan buat dibagikan.");
+            return;
+        }
+        try {
+            Intent intent;
+            if (saved.size() == 1) {
+                intent = new Intent(Intent.ACTION_SEND);
+                intent.setType(saved.get(0).mime);
+                intent.putExtra(Intent.EXTRA_STREAM, saved.get(0).uri);
+            } else {
+                intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                intent.setType(saved.get(0).mime);
+                ArrayList<Uri> uris = new ArrayList<>();
+                for (MediaSaver.Result result : saved) uris.add(result.uri);
+                intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent, "Bagikan hasil unduhan"));
+        } catch (Exception e) {
+            toast("Tidak ada aplikasi untuk membagikan file ini.");
+        }
+    }
+
+    private void onSaveFolderClicked() {
+        String saved = MediaSaver.setSaveFolder(this,
+                folderInput.getText().toString());
+        if (saved.isEmpty()) {
+            toast("Nama folder tidak valid. Pakai huruf/angka/spasi/-/_ saja.");
+            return;
+        }
+        folderInput.setText(saved);
+        updateFolderHint();
+        toast("Folder simpan: " + saved);
+    }
+
+    private void updateFolderHint() {
+        folderHint.setText("Hasil disimpan ke Movies/"
+                + MediaSaver.saveFolder(this) + ", Music/"
+                + MediaSaver.saveFolder(this) + ", Pictures/"
+                + MediaSaver.saveFolder(this)
+                + ". Kosongkan lalu simpan buat balik ke NataScrape.");
+    }
+
+    private void checkUpdate(final boolean manual) {
+        if (manual) toast("Mengecek update\u2026");
+        UpdateChecker.check(this, manual, new UpdateChecker.Callback() {
+            @Override
+            public void onResult(boolean newer, String latestVersion,
+                                 String downloadUrl, String message) {
+                if (newer) {
+                    updateUrl = downloadUrl;
+                    updateText.setText(message);
+                    updateText.setVisibility(View.VISIBLE);
+                    updateDownloadButton.setVisibility(View.VISIBLE);
+                } else if (manual) {
+                    toast(message);
+                }
+                // Cek otomatis yang gagal / sudah terbaru: diam saja.
+            }
+        });
     }
 
     private void onDownloadClicked() {
@@ -308,6 +421,23 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             optionGroup.getChildAt(i).setEnabled(!busy);
         }
         cancelButton.setVisibility(manager.downloading ? View.VISIBLE : View.GONE);
+        cancelButton.setText(manager.queueRunning
+                ? "Batalkan antrean" : "Batalkan download");
+        boolean hasSaved;
+        synchronized (manager.lastSaved) {
+            hasSaved = !manager.lastSaved.isEmpty();
+        }
+        shareButton.setVisibility(
+                hasSaved && !busy ? View.VISIBLE : View.GONE);
+        if (hasSaved) {
+            int count;
+            synchronized (manager.lastSaved) {
+                count = manager.lastSaved.size();
+            }
+            shareButton.setText(count > 1
+                    ? "Bagikan hasil (" + count + " file)"
+                    : "Bagikan hasil");
+        }
         copyLogButton.setVisibility(
                 manager.lastLog != null && !manager.lastLog.isEmpty()
                         ? View.VISIBLE : View.GONE);
@@ -624,13 +754,16 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.addView(subtitle);
 
         urlInput = new EditText(this);
-        urlInput.setHint("Tempel link di sini…");
+        urlInput.setHint("Tempel link di sini… (bisa banyak link, satu per baris)");
         urlInput.setHintTextColor(COLOR_MUTED);
         urlInput.setTextColor(COLOR_TEXT);
         urlInput.setTextSize(15);
         urlInput.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_URI);
-        urlInput.setSingleLine(true);
+                | InputType.TYPE_TEXT_VARIATION_URI
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        urlInput.setSingleLine(false);
+        urlInput.setMinLines(1);
+        urlInput.setMaxLines(5);
         urlInput.setPadding(dp(14), dp(12), dp(14), dp(12));
         urlInput.setBackground(cardBackground());
         root.addView(urlInput, matchWrap());
@@ -688,6 +821,61 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     }
                 });
         root.addView(thirdPartySwitch, switchParams);
+
+        TextView folderTitle = text("Folder simpan", 15, COLOR_TEXT);
+        folderTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        folderTitle.setPadding(0, dp(18), 0, dp(6));
+        root.addView(folderTitle);
+        LinearLayout folderRow = new LinearLayout(this);
+        folderRow.setOrientation(LinearLayout.HORIZONTAL);
+        folderInput = new EditText(this);
+        folderInput.setText(MediaSaver.saveFolder(this));
+        folderInput.setHint("Nama folder, mis. NataScrape");
+        folderInput.setHintTextColor(COLOR_MUTED);
+        folderInput.setTextColor(COLOR_TEXT);
+        folderInput.setTextSize(15);
+        folderInput.setSingleLine(true);
+        folderInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        folderInput.setBackground(cardBackground());
+        LinearLayout.LayoutParams folderInputParams =
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        folderInputParams.rightMargin = dp(8);
+        folderRow.addView(folderInput, folderInputParams);
+        Button saveFolderButton = button("Simpan", false);
+        saveFolderButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onSaveFolderClicked();
+            }
+        });
+        folderRow.addView(saveFolderButton);
+        root.addView(folderRow, matchWrap());
+        folderHint = text("", 13, COLOR_MUTED);
+        folderHint.setPadding(0, dp(6), 0, 0);
+        updateFolderHint();
+        root.addView(folderHint);
+
+        updateText = text("", 14, COLOR_ACCENT);
+        updateText.setPadding(0, dp(14), 0, 0);
+        updateText.setVisibility(View.GONE);
+        root.addView(updateText);
+        updateDownloadButton = button("Unduh update", true);
+        updateDownloadButton.setVisibility(View.GONE);
+        updateDownloadButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse(updateUrl)));
+                } catch (Exception e) {
+                    toast("Tidak ada browser untuk mengunduh update.");
+                }
+            }
+        });
+        LinearLayout.LayoutParams updateParams = matchWrap();
+        updateParams.topMargin = dp(8);
+        root.addView(updateDownloadButton, updateParams);
 
         infoCard = new LinearLayout(this);
         infoCard.setOrientation(LinearLayout.VERTICAL);
@@ -754,6 +942,18 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         LinearLayout.LayoutParams cancelParams = matchWrap();
         cancelParams.topMargin = dp(8);
         root.addView(cancelButton, cancelParams);
+
+        shareButton = button("Bagikan hasil", false);
+        shareButton.setVisibility(View.GONE);
+        shareButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onShareClicked();
+            }
+        });
+        LinearLayout.LayoutParams shareParams = matchWrap();
+        shareParams.topMargin = dp(8);
+        root.addView(shareButton, shareParams);
 
         progressSection = new LinearLayout(this);
         progressSection.setOrientation(LinearLayout.VERTICAL);
@@ -856,6 +1056,17 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 13, COLOR_MUTED);
         credit.setPadding(0, dp(28), 0, 0);
         root.addView(credit);
+
+        Button checkUpdateButton = button("Cek update", false);
+        checkUpdateButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                checkUpdate(true);
+            }
+        });
+        LinearLayout.LayoutParams checkUpdateParams = matchWrap();
+        checkUpdateParams.topMargin = dp(14);
+        root.addView(checkUpdateButton, checkUpdateParams);
 
         TextView githubLink = text(
                 "GitHub: github.com/Nataslamet/NataScrape",
