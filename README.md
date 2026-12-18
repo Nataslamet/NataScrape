@@ -11,7 +11,7 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.0.1 (versionCode 2)
+- Package: `com.nata.scraper`, versi 1.0.2 (versionCode 3)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±53 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -24,7 +24,7 @@ Berdasarkan uji scraping langsung tanpa login/API key/pihak ketiga
 
 | Platform | Jalur | Catatan |
 |---|---|---|
-| TikTok | JSON rehydration halaman video, multi-strategi | Link pendek `vt.tiktok.com` dicoba lewat URL asli, URL kanonis, UA mobile, pemanasan cookie, dan varian query webapp sampai halaman penuh didapat; pilihan varian bitrate + standar; watermark belum terverifikasi, jadi tidak diklaim tanpa watermark |
+| TikTok | JSON rehydration halaman video, multi-strategi | Link pendek `vt.tiktok.com` dicoba lewat URL asli lalu URL kanonis UA mobile lebih dulu (desktop kena halaman challenge di HP), pemanasan cookie, dan varian lain sebagai cadangan; parser membaca jalur desktop `webapp.video-detail` dan jalur mobile/reflow `webapp.reflow.video.detail`; pilihan varian bitrate + standar; watermark belum terverifikasi, jadi tidak diklaim tanpa watermark |
 | X/Twitter | Endpoint sindikasi embed | Varian MP4 per bitrate, foto ukuran asli |
 | Facebook | Embed plugin (`hd_src`/`sd_src`) | Hanya video publik; reels/story/privat biasanya butuh login |
 | Pinterest | og tags + varian pinimg | Foto sampai varian terbesar yang ada (1200x); `/originals/` hanya kalau terbukti hidup |
@@ -62,7 +62,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.0.1.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.0.2.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -98,10 +98,14 @@ menimpa versi lama tanpa uninstall.
   region lock, Go+).
 - **Tes HP fisik masih terbatas**: v1.0 dites di Galaxy A56 dan link
   pendek TikTok (`vt.tiktok.com`) gagal karena TikTok memberi halaman
-  challenge kecil ke aplikasi; v1.0.1 menambah strategi cadangan untuk
-  itu, tapi perbaikannya baru terbukti setelah link yang sama dicoba
-  lagi di HP. Hasil gabungan segmen HLS (terutama video Reddit `.ts`)
-  juga perlu dites pemutarannya di galeri.
+  challenge kecil ke aplikasi. Log v1.0.1 menunjukkan UA mobile
+  sebenarnya dapat halaman penuh, tapi parser hanya membaca jalur
+  JSON desktop (`webapp.video-detail`) padahal halaman mobile memakai
+  jalur reflow (`webapp.reflow.video.detail`) — v1.0.2 membaca
+  keduanya dan mendahulukan strategi mobile, tapi baru terbukti
+  setelah link TikTok dicoba lagi di HP. Hasil gabungan segmen HLS
+  (terutama video Reddit `.ts`) juga perlu dites pemutarannya di
+  galeri.
 - TikTok: pilihan file dilabeli apa adanya; **tidak diklaim tanpa
   watermark** karena belum terverifikasi visual.
 - Satu download dalam satu waktu, belum ada antrean/jadwal/playlist.

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -112,12 +113,14 @@ public final class Scrapers {
         // request aplikasi, bukan halaman video penuh berisi JSON
         // rehydration — padahal videonya publik dan URL yang sama
         // dari komputer mengembalikan halaman penuh ratusan KB.
-        // Jadi jangan menyerah di percobaan pertama: coba URL asli,
-        // URL kanonis tanpa query pelacak, UA mobile, pemanasan
-        // cookie dari beranda, dan varian query webapp, berurutan
-        // sampai ada halaman berisi itemStruct. Tiap percobaan
-        // dicatat di log supaya laporan berikutnya menunjukkan
-        // persis strategi mana yang mentok.
+        // Jadi jangan menyerah di percobaan pertama. Bukti log HP
+        // (v1.0.1): semua percobaan UA desktop kena halaman
+        // challenge kecil, sedangkan UA mobile mengembalikan
+        // halaman penuh — jadi setelah URL asli (untuk resolve
+        // redirect link pendek), strategi mobile didahulukan dan
+        // desktop jadi cadangan. Tiap percobaan dicatat di log
+        // supaya laporan berikutnya menunjukkan persis strategi
+        // mana yang mentok.
         List<String[]> attempts = new ArrayList<>();
         // {label, url, userAgent, warmup(1/0), referer}
         attempts.add(new String[]{"URL asli desktop", url, Http.UA_DESKTOP, "0", ""});
@@ -143,7 +146,8 @@ public final class Scrapers {
                             + home.status + " (" + home.body.length() + " char)");
                 }
                 Http.Response page = http.get(attemptUrl, ua, referer);
-                JSONObject found = tiktokItem(page.body);
+                String[] foundPath = {""};
+                JSONObject found = tiktokItem(page.body, videoId, foundPath);
                 boolean small = page.body.length() < 20000 && found == null;
                 if (small) sawSmallPage = true;
                 if (page.body.contains("Log in to TikTok")
@@ -153,7 +157,7 @@ public final class Scrapers {
                 result.addLog("Percobaan " + attemptNo + " " + label + ": HTTP "
                         + page.status + ", " + page.body.length() + " char, URL akhir "
                         + Http.redact(page.finalUrl) + ", data video "
-                        + (found != null ? "ditemukan"
+                        + (found != null ? "ditemukan (jalur " + foundPath[0] + ")"
                                 : small ? "tidak ada (halaman kecil/challenge)"
                                 : "tidak ada"));
                 if (found != null) {
@@ -166,15 +170,15 @@ public final class Scrapers {
                     canonical = tiktokCanonical(page.finalUrl, videoId);
                     if (!canonical.isEmpty()) {
                         result.addLog("URL kanonis: " + Http.redact(canonical));
-                        attempts.add(new String[]{"kanonis desktop", canonical,
-                                Http.UA_DESKTOP, "0", ""});
                         attempts.add(new String[]{"kanonis mobile", canonical,
                                 Http.UA_MOBILE, "0", ""});
-                        attempts.add(new String[]{"pemanasan cookie + kanonis desktop",
-                                canonical, Http.UA_DESKTOP, "1",
-                                "https://www.tiktok.com/"});
                         attempts.add(new String[]{"pemanasan cookie + kanonis mobile",
                                 canonical, Http.UA_MOBILE, "1",
+                                "https://www.tiktok.com/"});
+                        attempts.add(new String[]{"kanonis desktop", canonical,
+                                Http.UA_DESKTOP, "0", ""});
+                        attempts.add(new String[]{"pemanasan cookie + kanonis desktop",
+                                canonical, Http.UA_DESKTOP, "1",
                                 "https://www.tiktok.com/"});
                         attempts.add(new String[]{"kanonis query webapp desktop",
                                 canonical + "?is_from_webapp=1&sender_device=pc",
@@ -197,13 +201,13 @@ public final class Scrapers {
                 if (attemptNo == 1 && canonical.isEmpty()) {
                     canonical = tiktokCanonical("", videoId);
                     if (!canonical.isEmpty()) {
-                        attempts.add(new String[]{"kanonis desktop", canonical,
-                                Http.UA_DESKTOP, "0", ""});
                         attempts.add(new String[]{"kanonis mobile", canonical,
                                 Http.UA_MOBILE, "0", ""});
-                        attempts.add(new String[]{"pemanasan cookie + kanonis desktop",
-                                canonical, Http.UA_DESKTOP, "1",
+                        attempts.add(new String[]{"pemanasan cookie + kanonis mobile",
+                                canonical, Http.UA_MOBILE, "1",
                                 "https://www.tiktok.com/"});
+                        attempts.add(new String[]{"kanonis desktop", canonical,
+                                Http.UA_DESKTOP, "0", ""});
                     }
                 }
             }
@@ -323,8 +327,17 @@ public final class Scrapers {
      * Ambil itemStruct dari JSON rehydration halaman TikTok.
      * Null kalau halaman tidak berisi data video yang bisa dipakai
      * (halaman challenge kecil, login wall, statusCode bukan 0, dsb).
+     *
+     * Jalur datanya beda per User-Agent (terbukti dari log HP +
+     * halaman contoh): desktop menaruh item di
+     * "webapp.video-detail", mobile (reflow) di
+     * "webapp.reflow.video.detail". Keduanya dicoba, lalu pencarian
+     * rekursif terbatas untuk itemStruct ber-ID cocok sebagai
+     * jaga-jaga TikTok mengganti nama kunci lagi. foundPath[0]
+     * diisi jalur yang ketemu untuk log.
      */
-    private static JSONObject tiktokItem(String body) {
+    private static JSONObject tiktokItem(String body, String videoId,
+                                         String[] foundPath) {
         if (body == null) return null;
         Matcher m = Pattern.compile(
                 "<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"[^>]*>(.*?)</script>",
@@ -334,19 +347,103 @@ public final class Scrapers {
             JSONObject data = new JSONObject(m.group(1));
             JSONObject scope = data.optJSONObject("__DEFAULT_SCOPE__");
             if (scope == null) return null;
-            JSONObject detail = scope.optJSONObject("webapp.video-detail");
-            if (detail == null || detail.optInt("statusCode", -1) != 0) return null;
-            JSONObject itemInfo = detail.optJSONObject("itemInfo");
-            if (itemInfo == null) return null;
-            JSONObject item = itemInfo.optJSONObject("itemStruct");
-            if (item == null) return null;
-            boolean hasMedia = item.optJSONObject("video") != null
-                    || item.optJSONObject("imagePost") != null
-                    || item.optJSONObject("music") != null;
-            return hasMedia ? item : null;
+            String[] paths = {"webapp.video-detail",
+                    "webapp.reflow.video.detail"};
+            for (String path : paths) {
+                JSONObject detail = scope.optJSONObject(path);
+                if (detail == null) continue;
+                if (detail.has("statusCode")
+                        && detail.optInt("statusCode", -1) != 0) continue;
+                JSONObject itemInfo = detail.optJSONObject("itemInfo");
+                JSONObject item = itemInfo == null ? null
+                        : itemInfo.optJSONObject("itemStruct");
+                if (item != null && tiktokItemUsable(item)) {
+                    foundPath[0] = path;
+                    return item;
+                }
+            }
+            JSONObject item = findItemStruct(scope, videoId, 0, new int[]{0});
+            if (item != null) {
+                foundPath[0] = "pencarian rekursif itemStruct";
+                return item;
+            }
+            return null;
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * Item dianggap bisa dipakai hanya kalau ada media nyata:
+     * playAddr/downloadAddr, varian bitrateInfo dengan UrlList,
+     * atau gambar slide foto. Objek video kosong tidak cukup.
+     */
+    private static boolean tiktokItemUsable(JSONObject item) {
+        JSONObject video = item.optJSONObject("video");
+        if (video != null) {
+            if (!video.optString("playAddr").isEmpty()
+                    || !video.optString("downloadAddr").isEmpty()) {
+                return true;
+            }
+            JSONArray bitrates = video.optJSONArray("bitrateInfo");
+            if (bitrates != null) {
+                for (int i = 0; i < bitrates.length(); i++) {
+                    JSONObject v = bitrates.optJSONObject(i);
+                    if (v != null && !firstUrlList(
+                            v.optJSONObject("PlayAddr")).isEmpty()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        JSONObject imagePost = item.optJSONObject("imagePost");
+        if (imagePost != null) {
+            JSONArray images = imagePost.optJSONArray("images");
+            if (images != null) {
+                for (int i = 0; i < images.length(); i++) {
+                    JSONObject img = images.optJSONObject(i);
+                    if (img != null && !firstUrlList(
+                            img.optJSONObject("imageURL")).isEmpty()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Cari rekursif objek "itemStruct" di bawah node, kedalaman dan
+     * jumlah node dibatasi. Kalau videoId diketahui, hanya item
+     * ber-ID sama yang diterima; kalau tidak, item pertama yang
+     * medianya bisa dipakai.
+     */
+    private static JSONObject findItemStruct(Object node, String videoId,
+                                             int depth, int[] budget) {
+        if (node == null || depth > 8 || budget[0]++ > 20000) return null;
+        if (node instanceof JSONObject) {
+            JSONObject obj = (JSONObject) node;
+            JSONObject item = obj.optJSONObject("itemStruct");
+            if (item != null && tiktokItemUsable(item)
+                    && (videoId == null || videoId.isEmpty()
+                            || videoId.equals(item.optString("id")))) {
+                return item;
+            }
+            Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                JSONObject found = findItemStruct(obj.opt(keys.next()),
+                        videoId, depth + 1, budget);
+                if (found != null) return found;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject found = findItemStruct(arr.opt(i),
+                        videoId, depth + 1, budget);
+                if (found != null) return found;
+            }
+        }
+        return null;
     }
 
     /** ID video TikTok dari URL /video/<id>, kosong kalau tidak ada. */
