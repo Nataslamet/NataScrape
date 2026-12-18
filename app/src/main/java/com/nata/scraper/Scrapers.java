@@ -85,12 +85,13 @@ public final class Scrapers {
 
     private static Models.ScrapeResult tiktok(String url) throws Exception {
         Models.ScrapeResult result = new Models.ScrapeResult("TikTok", url);
-        Http http = new Http();
 
-        // Metadata cadangan dari oEmbed resmi.
-        String oeTitle = "", oeAuthor = "", oeThumb = "";
+        // Metadata cadangan dari oEmbed resmi. Selain judul/thumbnail,
+        // embed_product_id memberi ID video walau link-nya pendek
+        // (vt.tiktok.com) — ID itu cukup untuk membangun URL kanonis.
+        String oeTitle = "", oeAuthor = "", oeThumb = "", videoId = "";
         try {
-            Http.Response oe = http.get("https://www.tiktok.com/oembed?url="
+            Http.Response oe = new Http().getApi("https://www.tiktok.com/oembed?url="
                     + URLEncoder.encode(url, "UTF-8"));
             result.addLog("oEmbed HTTP " + oe.status);
             if (oe.ok()) {
@@ -98,37 +99,136 @@ public final class Scrapers {
                 oeTitle = j.optString("title");
                 oeAuthor = j.optString("author_name");
                 oeThumb = j.optString("thumbnail_url");
+                videoId = j.optString("embed_product_id");
             }
         } catch (Exception e) {
             result.addLog("oEmbed gagal: " + e.getMessage());
         }
+        if (videoId.isEmpty()) videoId = tiktokVideoId(url);
+        if (!videoId.isEmpty()) result.addLog("ID video: " + videoId);
 
-        Http.Response page = http.get(url);
-        result.addLog("Halaman video HTTP " + page.status
-                + " (" + page.body.length() + " char)");
-        Matcher m = Pattern.compile(
-                "<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"[^>]*>(.*?)</script>",
-                Pattern.DOTALL).matcher(page.body);
-        if (!m.find()) {
-            boolean loginWall = page.body.contains("Log in to TikTok")
-                    || page.finalUrl.contains("/login");
-            throw fail("TikTok", url, loginWall
-                    ? "TikTok meminta login untuk link ini. Coba link video publik lain."
-                    : "Data video tidak ditemukan di halaman TikTok. "
-                    + "Link mungkin privat, terhapus, atau TikTok mengubah halamannya.",
-                    result.log);
+        // Multi-strategi. Di sebagian HP TikTok memberi halaman
+        // challenge/interstitial kecil (teramati 1.462 char) untuk
+        // request aplikasi, bukan halaman video penuh berisi JSON
+        // rehydration — padahal videonya publik dan URL yang sama
+        // dari komputer mengembalikan halaman penuh ratusan KB.
+        // Jadi jangan menyerah di percobaan pertama: coba URL asli,
+        // URL kanonis tanpa query pelacak, UA mobile, pemanasan
+        // cookie dari beranda, dan varian query webapp, berurutan
+        // sampai ada halaman berisi itemStruct. Tiap percobaan
+        // dicatat di log supaya laporan berikutnya menunjukkan
+        // persis strategi mana yang mentok.
+        List<String[]> attempts = new ArrayList<>();
+        // {label, url, userAgent, warmup(1/0), referer}
+        attempts.add(new String[]{"URL asli desktop", url, Http.UA_DESKTOP, "0", ""});
+
+        JSONObject item = null;
+        String canonical = "";
+        boolean sawSmallPage = false;
+        boolean sawLoginWall = false;
+        int attemptNo = 0;
+        while (attemptNo < attempts.size()) {
+            String[] attempt = attempts.get(attemptNo);
+            attemptNo++;
+            String label = attempt[0];
+            String attemptUrl = attempt[1];
+            String ua = attempt[2];
+            boolean warmup = "1".equals(attempt[3]);
+            String referer = attempt[4].isEmpty() ? null : attempt[4];
+            try {
+                Http http = new Http();
+                if (warmup) {
+                    Http.Response home = http.get("https://www.tiktok.com/", ua, null);
+                    result.addLog("Pemanasan cookie (" + label + "): beranda HTTP "
+                            + home.status + " (" + home.body.length() + " char)");
+                }
+                Http.Response page = http.get(attemptUrl, ua, referer);
+                JSONObject found = tiktokItem(page.body);
+                boolean small = page.body.length() < 20000 && found == null;
+                if (small) sawSmallPage = true;
+                if (page.body.contains("Log in to TikTok")
+                        || page.finalUrl.contains("/login")) {
+                    sawLoginWall = true;
+                }
+                result.addLog("Percobaan " + attemptNo + " " + label + ": HTTP "
+                        + page.status + ", " + page.body.length() + " char, URL akhir "
+                        + Http.redact(page.finalUrl) + ", data video "
+                        + (found != null ? "ditemukan"
+                                : small ? "tidak ada (halaman kecil/challenge)"
+                                : "tidak ada"));
+                if (found != null) {
+                    item = found;
+                    break;
+                }
+                // URL kanonis baru ketahuan setelah redirect link pendek
+                // ter-resolve; susun strategi sisanya dari situ.
+                if (attemptNo == 1) {
+                    canonical = tiktokCanonical(page.finalUrl, videoId);
+                    if (!canonical.isEmpty()) {
+                        result.addLog("URL kanonis: " + Http.redact(canonical));
+                        attempts.add(new String[]{"kanonis desktop", canonical,
+                                Http.UA_DESKTOP, "0", ""});
+                        attempts.add(new String[]{"kanonis mobile", canonical,
+                                Http.UA_MOBILE, "0", ""});
+                        attempts.add(new String[]{"pemanasan cookie + kanonis desktop",
+                                canonical, Http.UA_DESKTOP, "1",
+                                "https://www.tiktok.com/"});
+                        attempts.add(new String[]{"pemanasan cookie + kanonis mobile",
+                                canonical, Http.UA_MOBILE, "1",
+                                "https://www.tiktok.com/"});
+                        attempts.add(new String[]{"kanonis query webapp desktop",
+                                canonical + "?is_from_webapp=1&sender_device=pc",
+                                Http.UA_DESKTOP, "0", "https://www.tiktok.com/"});
+                        // Username placeholder terbukti diterima TikTok dan
+                        // mengembalikan item yang sama (diuji dari komputer
+                        // riset); berguna kalau URL kanonis asli yang
+                        // ditantang. Hanya kalau beda dari kanonis di atas.
+                        if (!videoId.isEmpty()
+                                && !canonical.contains("/@x/video/")) {
+                            attempts.add(new String[]{"kanonis ID saja desktop",
+                                    "https://www.tiktok.com/@x/video/" + videoId,
+                                    Http.UA_DESKTOP, "0", ""});
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                result.addLog("Percobaan " + attemptNo + " " + label
+                        + " gagal jaringan: " + e.getMessage());
+                if (attemptNo == 1 && canonical.isEmpty()) {
+                    canonical = tiktokCanonical("", videoId);
+                    if (!canonical.isEmpty()) {
+                        attempts.add(new String[]{"kanonis desktop", canonical,
+                                Http.UA_DESKTOP, "0", ""});
+                        attempts.add(new String[]{"kanonis mobile", canonical,
+                                Http.UA_MOBILE, "0", ""});
+                        attempts.add(new String[]{"pemanasan cookie + kanonis desktop",
+                                canonical, Http.UA_DESKTOP, "1",
+                                "https://www.tiktok.com/"});
+                    }
+                }
+            }
         }
-        JSONObject data = new JSONObject(m.group(1));
-        JSONObject detail = data.optJSONObject("__DEFAULT_SCOPE__") == null
-                ? new JSONObject()
-                : data.optJSONObject("__DEFAULT_SCOPE__")
-                        .optJSONObject("webapp.video-detail");
-        if (detail == null) detail = new JSONObject();
-        result.addLog("statusCode detail: " + detail.optInt("statusCode", -1));
-        JSONObject item = detail.optJSONObject("itemInfo") == null
-                ? new JSONObject()
-                : detail.optJSONObject("itemInfo").optJSONObject("itemStruct");
-        if (item == null) item = new JSONObject();
+
+        if (item == null) {
+            String message;
+            if (sawLoginWall && !sawSmallPage) {
+                message = "TikTok meminta login untuk link ini. "
+                        + "Coba link video publik lain.";
+            } else if (sawSmallPage) {
+                message = "TikTok memberi halaman challenge/kecil ke aplikasi, "
+                        + "bukan halaman video penuh, jadi data videonya tidak "
+                        + "terbaca. Ini bukan berarti videonya privat. Coba lagi "
+                        + "beberapa saat lagi, atau buka link-nya di browser lalu "
+                        + "salin URL panjangnya (yang ada @username/video/...) "
+                        + "dan tempel ke sini.";
+            } else {
+                message = "Data video tidak ditemukan di halaman TikTok setelah "
+                        + attemptNo + " percobaan. Link mungkin privat/terhapus, "
+                        + "atau TikTok mengubah halamannya. Salin log dan "
+                        + "laporkan ya.";
+            }
+            throw fail("TikTok", url, message, result.log);
+        }
 
         result.title = firstNonEmpty(item.optString("desc"), oeTitle);
         JSONObject author = item.optJSONObject("author");
@@ -219,6 +319,63 @@ public final class Scrapers {
         return result;
     }
 
+    /**
+     * Ambil itemStruct dari JSON rehydration halaman TikTok.
+     * Null kalau halaman tidak berisi data video yang bisa dipakai
+     * (halaman challenge kecil, login wall, statusCode bukan 0, dsb).
+     */
+    private static JSONObject tiktokItem(String body) {
+        if (body == null) return null;
+        Matcher m = Pattern.compile(
+                "<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"[^>]*>(.*?)</script>",
+                Pattern.DOTALL).matcher(body);
+        if (!m.find()) return null;
+        try {
+            JSONObject data = new JSONObject(m.group(1));
+            JSONObject scope = data.optJSONObject("__DEFAULT_SCOPE__");
+            if (scope == null) return null;
+            JSONObject detail = scope.optJSONObject("webapp.video-detail");
+            if (detail == null || detail.optInt("statusCode", -1) != 0) return null;
+            JSONObject itemInfo = detail.optJSONObject("itemInfo");
+            if (itemInfo == null) return null;
+            JSONObject item = itemInfo.optJSONObject("itemStruct");
+            if (item == null) return null;
+            boolean hasMedia = item.optJSONObject("video") != null
+                    || item.optJSONObject("imagePost") != null
+                    || item.optJSONObject("music") != null;
+            return hasMedia ? item : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** ID video TikTok dari URL /video/<id>, kosong kalau tidak ada. */
+    private static String tiktokVideoId(String url) {
+        if (url == null) return "";
+        Matcher m = Pattern.compile("/video/(\\d+)").matcher(url);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /**
+     * URL kanonis tanpa query pelacak (_r/_t dibuang): dari URL akhir
+     * redirect kalau bentuknya /@user/video/<id>, selain itu dibangun
+     * dari ID saja. Kosong kalau dua-duanya tidak diketahui.
+     */
+    private static String tiktokCanonical(String finalUrl, String videoId) {
+        if (finalUrl != null) {
+            Matcher m = Pattern.compile(
+                    "https?://[^/]*tiktok\\.com/(@[^/?#]+/video/\\d+)")
+                    .matcher(finalUrl);
+            if (m.find()) return "https://www.tiktok.com/" + m.group(1);
+        }
+        if (videoId != null && !videoId.isEmpty()) {
+            // /video/<id> saja mengembalikan halaman 404; username
+            // placeholder @x terbukti diterima dan item-nya sama.
+            return "https://www.tiktok.com/@x/video/" + videoId;
+        }
+        return "";
+    }
+
     // ------------------------------------------------------------ X/Twitter
 
     private static Models.ScrapeResult twitterX(String url) throws Exception {
@@ -232,7 +389,7 @@ public final class Scrapers {
         }
         String id = m.group(1);
         Http http = new Http();
-        Http.Response r = http.get("https://cdn.syndication.twimg.com/tweet-result?id="
+        Http.Response r = http.getApi("https://cdn.syndication.twimg.com/tweet-result?id="
                 + id + "&lang=en&token=" + syndicationToken(id));
         result.addLog("Sindikasi embed HTTP " + r.status);
         if (!r.ok()) {
@@ -481,7 +638,7 @@ public final class Scrapers {
         // 1) JSON publik (di HP sering lolos, di datacenter sering 403).
         if (postId != null) {
             try {
-                Http.Response json = http.get(
+                Http.Response json = http.getApi(
                         "https://www.reddit.com/comments/" + postId + ".json");
                 result.addLog("JSON publik HTTP " + json.status);
                 if (json.ok()) {
@@ -615,7 +772,7 @@ public final class Scrapers {
     private static void addRedditHlsOptions(Http http, Models.ScrapeResult result,
                                             String masterUrl) {
         try {
-            Http.Response playlist = http.get(masterUrl, Http.UA_DESKTOP,
+            Http.Response playlist = http.getApi(masterUrl, Http.UA_DESKTOP,
                     "https://www.reddit.com/");
             result.addLog("Playlist HLS HTTP " + playlist.status);
             if (!playlist.ok()) return;
@@ -652,7 +809,7 @@ public final class Scrapers {
                     "Gagal mengambil client_id publik SoundCloud. "
                             + "Situsnya mungkin berubah; coba lagi nanti.", result.log);
         }
-        Http.Response resolve = http.get("https://api-v2.soundcloud.com/resolve?url="
+        Http.Response resolve = http.getApi("https://api-v2.soundcloud.com/resolve?url="
                 + URLEncoder.encode(url, "UTF-8") + "&client_id=" + clientId);
         result.addLog("Resolve HTTP " + resolve.status);
         if (!resolve.ok()) {
@@ -706,7 +863,7 @@ public final class Scrapers {
             String mime = format == null ? "" : format.optString("mime_type");
             String preset = t.optString("preset");
             try {
-                Http.Response stream = http.get(t.optString("url")
+                Http.Response stream = http.getApi(t.optString("url")
                         + "?client_id=" + clientId);
                 result.addLog("Stream " + protocol + " HTTP " + stream.status);
                 if (!stream.ok()) continue;
@@ -743,7 +900,7 @@ public final class Scrapers {
         int from = Math.max(0, scripts.size() - 8);
         for (int i = scripts.size() - 1; i >= from; i--) {
             try {
-                Http.Response js = http.get(scripts.get(i));
+                Http.Response js = http.getApi(scripts.get(i));
                 Matcher cm = Pattern.compile("client_id\\s*[:=]\\s*\"([A-Za-z0-9]{20,})\"")
                         .matcher(js.body);
                 if (cm.find()) {

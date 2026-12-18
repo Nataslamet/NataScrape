@@ -49,14 +49,35 @@ public final class Http {
         }
     }
 
+    /** GET halaman HTML dengan header browser lengkap. */
     public Response get(String url) throws IOException {
         return get(url, UA_DESKTOP, null);
     }
 
     public Response get(String url, String userAgent, String referer) throws IOException {
+        return request(url, userAgent, referer, true);
+    }
+
+    /**
+     * GET endpoint API/JSON (oEmbed, sindikasi, api-v2, playlist HLS).
+     * Header-nya sengaja beda dari request halaman: Accept JSON dan
+     * Sec-Fetch ala fetch(), bukan navigasi dokumen, supaya respons
+     * API platform lain tidak berubah gara-gara header halaman.
+     */
+    public Response getApi(String url) throws IOException {
+        return getApi(url, UA_DESKTOP, null);
+    }
+
+    public Response getApi(String url, String userAgent, String referer)
+            throws IOException {
+        return request(url, userAgent, referer, false);
+    }
+
+    private Response request(String url, String userAgent, String referer,
+                             boolean page) throws IOException {
         String current = url;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            HttpURLConnection conn = open(current, userAgent, referer);
+            HttpURLConnection conn = open(current, userAgent, referer, page);
             conn.setInstanceFollowRedirects(false);
             int status = conn.getResponseCode();
             storeCookies(conn);
@@ -81,13 +102,13 @@ public final class Http {
     /** Status HEAD (fallback GET range kecil). -1 kalau gagal jaringan. */
     public int headStatus(String url, String referer) {
         try {
-            HttpURLConnection conn = open(url, UA_DESKTOP, referer);
+            HttpURLConnection conn = open(url, UA_DESKTOP, referer, false);
             conn.setRequestMethod("HEAD");
             conn.setInstanceFollowRedirects(true);
             int status = conn.getResponseCode();
             conn.disconnect();
             if (status == 403 || status == 405) {
-                HttpURLConnection get = open(url, UA_DESKTOP, referer);
+                HttpURLConnection get = open(url, UA_DESKTOP, referer, false);
                 get.setRequestProperty("Range", "bytes=0-1023");
                 get.setInstanceFollowRedirects(true);
                 status = get.getResponseCode();
@@ -103,7 +124,7 @@ public final class Http {
     public HttpURLConnection openStream(String url, String referer) throws IOException {
         String current = url;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            HttpURLConnection conn = open(current, UA_DESKTOP, referer);
+            HttpURLConnection conn = open(current, UA_DESKTOP, referer, false);
             conn.setInstanceFollowRedirects(false);
             int status = conn.getResponseCode();
             storeCookies(conn);
@@ -144,14 +165,40 @@ public final class Http {
         }
     }
 
-    private HttpURLConnection open(String url, String userAgent, String referer)
-            throws IOException {
+    private HttpURLConnection open(String url, String userAgent, String referer,
+                                   boolean page) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(40000);
         conn.setRequestProperty("User-Agent", userAgent);
-        conn.setRequestProperty("Accept-Language", "en-US,en;q=0.9,id;q=0.8");
+        conn.setRequestProperty("Accept-Language", "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7");
         conn.setRequestProperty("Accept-Encoding", "gzip");
+        boolean mobile = UA_MOBILE.equals(userAgent);
+        conn.setRequestProperty("Sec-CH-UA",
+                "\"Chromium\";v=\"131\", \"Google Chrome\";v=\"131\", "
+                        + "\"Not_A Brand\";v=\"24\"");
+        conn.setRequestProperty("Sec-CH-UA-Mobile", mobile ? "?1" : "?0");
+        conn.setRequestProperty("Sec-CH-UA-Platform",
+                mobile ? "\"Android\"" : "\"Windows\"");
+        if (page) {
+            // Header navigasi browser sungguhan. TikTok di sebagian HP
+            // memberi halaman challenge kecil (sekitar 1,4 KB) ke request
+            // berheader minim; header lengkap membuat request halaman
+            // terlihat seperti Chrome membuka link-nya langsung.
+            conn.setRequestProperty("Accept",
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,"
+                            + "image/avif,image/webp,image/apng,*/*;q=0.8");
+            conn.setRequestProperty("Upgrade-Insecure-Requests", "1");
+            conn.setRequestProperty("Sec-Fetch-Dest", "document");
+            conn.setRequestProperty("Sec-Fetch-Mode", "navigate");
+            conn.setRequestProperty("Sec-Fetch-Site", fetchSite(url, referer));
+            conn.setRequestProperty("Sec-Fetch-User", "?1");
+        } else {
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+            conn.setRequestProperty("Sec-Fetch-Dest", "empty");
+            conn.setRequestProperty("Sec-Fetch-Mode", "cors");
+            conn.setRequestProperty("Sec-Fetch-Site", fetchSite(url, referer));
+        }
         if (referer != null && !referer.isEmpty()) {
             conn.setRequestProperty("Referer", referer);
         }
@@ -164,6 +211,18 @@ public final class Http {
             conn.setRequestProperty("Cookie", sb.toString());
         }
         return conn;
+    }
+
+    /** Nilai Sec-Fetch-Site: none (tanpa referer), same-origin, cross-site. */
+    private static String fetchSite(String url, String referer) {
+        if (referer == null || referer.isEmpty()) return "none";
+        try {
+            String host = new URL(url).getHost();
+            String refHost = new URL(referer).getHost();
+            return host.equalsIgnoreCase(refHost) ? "same-origin" : "cross-site";
+        } catch (Exception e) {
+            return "cross-site";
+        }
     }
 
     private void storeCookies(HttpURLConnection conn) {

@@ -11,7 +11,7 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.0 (versionCode 1)
+- Package: `com.nata.scraper`, versi 1.0.1 (versionCode 2)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±53 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -24,7 +24,7 @@ Berdasarkan uji scraping langsung tanpa login/API key/pihak ketiga
 
 | Platform | Jalur | Catatan |
 |---|---|---|
-| TikTok | JSON rehydration halaman video | Pilihan varian bitrate + standar; watermark belum terverifikasi, jadi tidak diklaim tanpa watermark |
+| TikTok | JSON rehydration halaman video, multi-strategi | Link pendek `vt.tiktok.com` dicoba lewat URL asli, URL kanonis, UA mobile, pemanasan cookie, dan varian query webapp sampai halaman penuh didapat; pilihan varian bitrate + standar; watermark belum terverifikasi, jadi tidak diklaim tanpa watermark |
 | X/Twitter | Endpoint sindikasi embed | Varian MP4 per bitrate, foto ukuran asli |
 | Facebook | Embed plugin (`hd_src`/`sd_src`) | Hanya video publik; reels/story/privat biasanya butuh login |
 | Pinterest | og tags + varian pinimg | Foto sampai varian terbesar yang ada (1200x); `/originals/` hanya kalau terbukti hidup |
@@ -62,7 +62,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.0.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.0.1.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -96,10 +96,12 @@ menimpa versi lama tanpa uninstall.
 - **Login wall / wilayah**: sebagian konten Instagram/Facebook/X/
   SoundCloud tetap gagal tanpa akun (privat, story, batas umur,
   region lock, Go+).
-- **Belum dites di HP fisik** saat v1.0 dirilis: yang terverifikasi
-  adalah build, tanda tangan, dan isi APK, plus uji jalur scraping
-  dari komputer riset. Hasil gabungan segmen HLS (terutama video
-  Reddit `.ts`) perlu dites pemutarannya di galeri.
+- **Tes HP fisik masih terbatas**: v1.0 dites di Galaxy A56 dan link
+  pendek TikTok (`vt.tiktok.com`) gagal karena TikTok memberi halaman
+  challenge kecil ke aplikasi; v1.0.1 menambah strategi cadangan untuk
+  itu, tapi perbaikannya baru terbukti setelah link yang sama dicoba
+  lagi di HP. Hasil gabungan segmen HLS (terutama video Reddit `.ts`)
+  juga perlu dites pemutarannya di galeri.
 - TikTok: pilihan file dilabeli apa adanya; **tidak diklaim tanpa
   watermark** karena belum terverifikasi visual.
 - Satu download dalam satu waktu, belum ada antrean/jadwal/playlist.

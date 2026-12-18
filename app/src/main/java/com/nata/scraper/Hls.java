@@ -137,7 +137,7 @@ public final class Hls {
         if (!progress.onProgress(0, -1, "Mengambil playlist HLS")) {
             throw new IOException("Dibatalkan");
         }
-        Http.Response r = http.get(url, Http.UA_DESKTOP, referer);
+        Http.Response r = http.getApi(url, Http.UA_DESKTOP, referer);
         if (!r.ok()) throw new IOException("Playlist HLS HTTP " + r.status);
         return r.body;
     }
