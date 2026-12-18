@@ -5,26 +5,32 @@ aplikasi membaca halaman platform-nya, mencari alamat file media aslinya,
 lalu mengunduhnya ke galeri/pemutar musik. Tanpa iklan, tanpa login,
 tanpa tracking. Scraping langsung selalu dicoba dulu; kalau gagal ada
 **rantai cadangan via server pihak ketiga** kayak Mori (TikTok:
-TikWM → FreeAPI → Cobalt publik; Instagram: FastDL → InDown →
-Cobalt publik; Facebook:
-SaveReelsFast → Cobalt; X: FxTwitter → Cobalt) — itu pilihan pemilik
+TikWM → FreeAPI → Cobalt publik → SSSTik; Instagram: FastDL → InDown →
+Cobalt publik; Facebook: SaveReelsFast → Cobalt → SnapSave;
+X: FxTwitter → Cobalt → TVD → Tweeload → SaveTWT; Reddit: RapidSave) — itu pilihan pemilik
 aplikasi, dan bisa dimatikan lewat saklar di layar utama (lihat
 bagian Privasi).
 
 Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
-ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
-YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
+ada kode Mori di sini. Sejak v1.4.0 daftar jalurnya juga terinspirasi
+library [coflyn/scrapr](https://github.com/coflyn/scrapr) (MIT) atas
+permintaan pemilik aplikasi: endpoint publiknya dipelajari lalu
+diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
+Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
+NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.3.0 (versionCode 15)
+- Package: `com.nata.scraper`, versi 1.4.0 (versionCode 17)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
-  tanpa native library, ukuran ±65 KB)
+  tanpa native library, ukuran ±117 KB)
 - UI Bahasa Indonesia, tema gelap
 - Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
 
 ## Platform yang didukung
 
-Berdasarkan uji scraping langsung tanpa login/API key/pihak ketiga
-(18 Desember 2026):
+Berdasarkan uji dari komputer riset 18 Desember 2026 (satu link publik
+per metode, media hanya dicek Range/HEAD). Jalur langsung dicoba dulu
+bila ada; jalur pihak ketiga hanya jalan bila saklarnya nyala dan
+hasilnya dilabeli nama layanannya:
 
 | Platform | Jalur | Catatan |
 |---|---|---|
@@ -36,14 +42,34 @@ Berdasarkan uji scraping langsung tanpa login/API key/pihak ketiga
 | SoundCloud | api-v2 + client_id dinamis | Progressive/HLS; track Go+ mungkin hanya preview; playlist belum didukung |
 | Instagram | Embed/og tags, cadangan FastDL → InDown → Cobalt publik | **Beta** jalur langsung (sering shell login kosong); kalau gagal dan saklar nyala, dicoba lewat FastDL (`fastdl.to`), InDown (`indown.net`) — dua server yang dipakai Mori — lalu instance Cobalt publik |
 
-Sengaja **tidak** didukung: YouTube, Spotify, Apple Music, Threads —
-tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
+| Threads | Threadster (pihak ketiga) | Butuh saklar pihak ketiga; token tautan kedaluwarsa, segera unduh |
+| Spotify | Spotisaver (pihak ketiga) | Track/album/playlist; unduhan POST bertanda tangan, klaim 320kbps dari layanan belum terverifikasi; segera unduh |
+| Bandcamp | Langsung `data-tralbum` + BandcampDownloader (pihak ketiga) | Langsung hanya stream preview MP3 128kbps; pihak ketiga memberi MP3 320kbps bila tersedia |
+| Bilibili | API view + playurl langsung | Tanpa login kualitas bisa turun (mis. diminta 1080p, diberi 720p); label mengikuti kualitas nyata |
+| Douyin | SSR `window._ROUTER_DATA` langsung | Tanpa WAF solver; bila kena WAF challenge, gagal jujur |
+| RedNote/Xiaohongshu | State awal halaman + og:video langsung | Foto/video publik; link pendek xhslink dicoba juga |
+| Pixiv | Ajax/oEmbed + proxy pixiv.re (pihak ketiga bila perlu) | Ajax bisa kena Cloudflare; proxy hanya dipakai bila jalur langsung gagal dan saklar nyala |
+| TeraBox | Sechno (pihak ketiga) | Butuh saklar pihak ketiga; menampilkan maks. 60 file pertama |
+| MediaFire, Sfile, Pixeldrain, Catbox, Google Drive | Resolver langsung | File publik; file besar/kuota/privat bisa tetap gagal; hasil file masuk folder Downloads |
+| YouTube | YTMP3.gg/Convert1s (pihak ketiga) | **Audio saja MP3 128kbps**; untuk video/kualitas penuh pakai NataDL |
+
+Sengaja **tidak** didukung: Apple Music — satu-satunya jalur dari
+scrapr (AplMate) memakai bypass Turnstile, jadi tidak dipasang.
+Metode lain yang butuh bypass captcha/Turnstile/headless browser
+juga dilewati (mis. Spotify Spotmate/SoundLoaders/SpotiDown,
+TikTok SnapTik/PinDown challenge, SoundCloud KlickAud verify,
+Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
 
 ## Fitur
 
 1. **Input link** — kolom tempel + tombol Tempel (clipboard otomatis
    terisi kalau berisi link), tombol Analisis. Dari aplikasi lain:
-   **Share → NataScrape** langsung menganalisis.
+   **Share → NataScrape** dari TikTok/aplikasi lain: NataScrape
+   muncul di share sheet Android, link diekstrak dari teks share
+   (judul + link), langsung tertempel dan dianalisis otomatis
+   (banyak link masuk antrean); share berikutnya saat aplikasi
+   sudah terbuka tetap masuk, dan recreate tidak menganalisis
+   ulang.
 2. **Analisis** — judul, penulis, durasi, thumbnail, dan pilihan
    kualitas/format yang benar-benar ditemukan di halaman (tidak
    mengarang pilihan). Tombol Analisis memberi umpan balik jelas:
@@ -82,9 +108,10 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
    tanggal, lokasi) tetap terpisah; ketuk untuk membuka file.
 7. **Cadangan pihak ketiga berantai** — kalau scraping langsung
    gagal, aplikasi mencoba layanan pihak ketiga yang terbukti
-   (TikTok: TikWM → FreeAPI → Cobalt publik; Instagram: FastDL →
-   InDown → Cobalt publik; Facebook: SaveReelsFast → Cobalt; X:
-   FxTwitter → Cobalt)
+   (TikTok: TikWM → FreeAPI → Cobalt publik → SSSTik; Instagram:
+   FastDL → InDown → Cobalt publik; Facebook: SaveReelsFast →
+   Cobalt → SnapSave; X: FxTwitter → Cobalt → TVD → Tweeload → SaveTWT; Reddit:
+   RapidSave)
    dan melabeli hasilnya dengan layanan yang dipakai. Saklar di
    layar utama bisa mematikannya (default nyala).
 8. **Slideshow foto TikTok** — post foto/slide TikTok (termasuk
@@ -110,7 +137,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 12. **Folder simpan bisa diganti** — nama subfolder di
     Movies/Music/Pictures bisa diubah di pengaturan (default
     `NataScrape`, nama divalidasi aman).
-13. **Audio saja IG/FB/X** — hasil video Instagram/Facebook/X punya
+13. **Audio saja** — hasil video Instagram/Facebook/X/Threads/Bilibili/Douyin/RedNote/Pinterest punya
     pilihan **Audio saja (M4A, diekstrak dari video di HP)**: trek
     audio diekstrak tanpa transcode. Hanya bisa bila codec-nya AAC
     dan videonya memang punya trek audio; selain itu error-nya jujur.
@@ -119,7 +146,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.3.0.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.4.0.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -181,7 +208,13 @@ menimpa versi lama tanpa uninstall.
   cookie + User-Agent sesi analisis karena CDN TikTok memberi 403
   tanpa cookie itu (terbukti dari komputer riset); status HTTP
   unduhan dicatat di log.
-- Satu download dalam satu waktu, belum ada antrean/jadwal/playlist.
+- Antrean banyak link sudah ada, tapi unduhan tetap berurutan satu
+  per satu; playlist SoundCloud belum didukung. Album/playlist
+  Spotify dan album Bandcamp diantrekan per track.
+- Jalur pihak ketiga bisa berubah/mati sewaktu-waktu dan tokennya
+  kedaluwarsa; analisis lalu segera unduh.
+- **v1.4.0 belum terbukti di HP**: platform/server baru baru terbukti
+  dari komputer riset, belum dicoba di Galaxy A56.
 
 ## Privasi
 
@@ -192,10 +225,14 @@ Satu pengecualian, atas pilihan pemilik aplikasi (18 Desember 2026,
 setelah dijelaskan konsekuensinya): **rantai cadangan pihak ketiga**
 kayak Mori. Jalur ini hanya dipakai kalau scraping langsung gagal,
 dan hanya layanan yang terbukti dari komputer riset: TikWM dan
-FreeAPI (sumbernya TikWM) untuk TikTok, FastDL (`fastdl.to`) dan
-InDown (`indown.net`) untuk Instagram, instance Cobalt publik
-`co.otomir23.me` (TikTok/Instagram/Facebook/X), SaveReelsFast
-(Facebook), FxTwitter (X). Saat dipakai, **link yang kamu analisis
+FreeAPI (sumbernya TikWM) dan SSSTik untuk TikTok, FastDL
+(`fastdl.to`) dan InDown (`indown.net`) untuk Instagram, instance
+Cobalt publik `co.otomir23.me` (TikTok/Instagram/Facebook/X),
+SaveReelsFast dan SnapSave (Facebook), FxTwitter, TVD, Tweeload, dan SaveTWT (X),
+RapidSave (Reddit), Threadster (Threads), Spotisaver (Spotify),
+BandcampDownloader (Bandcamp), Sechno (TeraBox), YTMP3.gg/Convert1s
+(YouTube audio), dan proxy Pixiv bila diperlukan. Beberapa platform
+baru memang hanya bisa lewat pihak ketiga. Saat dipakai, **link yang kamu analisis
 dan alamat IP HP kamu terkirim ke server layanan itu**. Hasilnya
 dilabeli jelas di aplikasi dan log. Matikan saklar cadangan pihak
 ketiga di layar utama kalau tidak mau — aplikasi kembali murni
@@ -218,9 +255,16 @@ Jalur scraping per platform dipilih berdasarkan riset mandiri
 (uji langsung tanpa login/API key/pihak ketiga, Desember 2026);
 Mori (coflyn/Mori, GPL-3.0) hanya referensi fitur — tidak ada kode
 Mori yang disalin. Sejak v1.1.0 NataScrape punya jalur cadangan
-pihak ketiga meniru cara Mori (v1.1.3: rantai FastDL/InDown/TikWM/FreeAPI/Cobalt
-publik/SaveReelsFast/FxTwitter sesuai platform), atas pilihan
-pemilik aplikasi; implementasinya orisinal dan bisa dimatikan.
+pihak ketiga meniru cara Mori, atas pilihan pemilik aplikasi;
+implementasinya orisinal dan bisa dimatikan.
+
+Sejak v1.4.0, daftar metode tambahan terinspirasi
+[coflyn/scrapr](https://github.com/coflyn/scrapr) yang berlisensi
+**MIT** (© coflyn). Yang diambil hanya pengetahuan endpoint publik
+dan perilaku layanannya; implementasi Java di repo ini ditulis
+orisinal untuk NataScrape dan tidak menyalin kode Node scrapr.
+Metode scrapr yang membutuhkan bypass captcha/Turnstile/headless
+browser sengaja tidak dipasang.
 
 Unduh hanya konten yang kamu punya hak untuk menyimpannya, dan patuhi
 ketentuan layanan tiap platform.

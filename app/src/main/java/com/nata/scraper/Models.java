@@ -9,7 +9,7 @@ public final class Models {
     private Models() {
     }
 
-    public enum Kind { VIDEO, AUDIO, IMAGE }
+    public enum Kind { VIDEO, AUDIO, IMAGE, FILE }
 
     public static final class MediaOption {
         public String label;
@@ -39,6 +39,17 @@ public final class Models {
          * trek audionya diekstrak di HP jadi M4A tanpa transcode.
          */
         public boolean extractAudio = false;
+        /**
+         * Unduhan POST-stream (Spotify via Spotisaver): url adalah
+         * endpoint POST, body/header disiapkan saat analisis karena
+         * tanda tangannya kedaluwarsa. Kosong = unduhan GET biasa.
+         */
+        /** Opsi cadangan duplikat: tidak dipilih antrean otomatis. */
+        public boolean queueSkip = false;
+        public String postBody = "";
+        public String postContentType = "";
+        public final java.util.Map<String, String> postHeaders =
+                new java.util.LinkedHashMap<>();
         /** Slideshow: semua URL foto (bila >1, komposit slideshow). */
         public final java.util.List<String> compositeImageUrls =
                 new java.util.ArrayList<>();

@@ -23,6 +23,8 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="NataScrape"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -32,8 +34,9 @@
             <!-- Terima link dari menu Share aplikasi lain.
                  ACTION_VIEW http/https sengaja tidak didaftarkan supaya
                  NataScrape tidak muncul untuk semua link di HP. -->
-            <intent-filter>
+            <intent-filter android:label="NataScrape">
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>

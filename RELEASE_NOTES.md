@@ -1,45 +1,49 @@
-# NataScrape v1.3.0
+# NataScrape v1.4.0
 
-Lima fitur sekaligus, atas permintaan Nata ("Gas aja semuanya").
+Jalur tambahan dari repo coflyn/scrapr (MIT), atas permintaan Nata:
+"tambahin itu ke apk gw". Endpoint publiknya dipelajari lalu
+diimplementasikan ulang secara orisinal di Java — bukan menyalin
+kode Node-nya. Hanya metode yang terbukti dari komputer riset
+18 Desember 2026 yang dipasang.
 
 ## Yang baru
 
-- **Antrean banyak link**: tempel beberapa link sekaligus (satu per
-  baris/spasi), tekan Analisis, semuanya dianalisis + diunduh
-  berurutan dengan kualitas tertinggi yang tersedia per link
-  (carousel foto diunduh semua). Progres per link + keseluruhan,
-  satu link gagal tidak menghentikan sisanya, bisa dibatalkan,
-  ringkasan akhir ditampilkan, riwayat link + download tercatat.
-- **Cek update di aplikasi**: tombol Cek update + cek otomatis
-  paling sering sekali sehari saat aplikasi dibuka (diam saja bila
-  gagal jaringan). Membandingkan versi terpasang dengan rilis
-  terbaru GitHub Nataslamet/NataScrape (API publik, cadangan
-  redirect releases/latest bila API membatasi); bila ada versi
-  baru muncul tombol Unduh update.
-- **Tombol Bagikan hasil**: setelah unduhan selesai (tunggal,
-  unduh semua, maupun antrean) hasil bisa langsung dibagikan ke
-  aplikasi lain, banyak file sekaligus bila hasilnya banyak.
-- **Pilihan folder simpan**: nama subfolder di Movies/Music/Pictures
-  bisa diganti di pengaturan (default tetap `NataScrape`, nama
-  divalidasi aman, kosong = kembali ke default).
-- **Audio saja IG/FB/X**: hasil video Instagram/Facebook/X punya
-  pilihan "Audio saja (M4A, diekstrak dari video di HP)". Trek
-  audio diekstrak tanpa transcode; hanya bisa bila codec-nya AAC
-  dan videonya punya trek audio, selain itu error-nya jujur.
+- **Platform baru**: Threads (Threadster), Spotify (Spotisaver),
+  Bandcamp (langsung 128kbps + BandcampDownloader 320kbps),
+  Bilibili (langsung), Douyin (langsung), RedNote/Xiaohongshu
+  (langsung), Pixiv (ajax/oEmbed + proxy bila perlu), TeraBox
+  (Sechno), dan resolver file host MediaFire, Sfile, Pixeldrain,
+  Catbox, Google Drive.
+- **YouTube audio saja** via YTMP3.gg/Convert1s (MP3 128kbps).
+  Untuk video YouTube tetap pakai NataDL.
+- **Server ekor rantai lama**: TikTok SSSTik, Facebook SnapSave,
+  X TVD/Tweeload/SaveTWT, Reddit RapidSave — dicoba setelah server lama gagal.
+- Antrean, nama file `username_judul_NataScrape`, saklar pihak
+  ketiga, label nama server, dan pilihan audio saja berlaku
+  konsisten untuk platform baru. Album/playlist Spotify dan album
+  Bandcamp diantrekan per track; file host masuk folder Downloads.
 
 ## Catatan jujur
 
-- Nama file tetap `username_judul_NataScrape.ext`, kredit + tautan
-  GitHub tetap, saklar cadangan pihak ketiga tetap. Data yang
-  terkirim saat cadangan dipakai tetap **link + alamat IP HP** ke
-  server layanan yang kepakai.
-- Antrean selalu mengambil kualitas tertinggi yang tersedia; buat
-  memilih format tertentu, analisis satu link seperti biasa.
-- **Belum terbukti di HP** sampai kelima fitur dicoba di Galaxy A56.
+- Platform yang hanya bisa lewat pihak ketiga (Threads, Spotify,
+  TeraBox, YouTube audio, Bandcamp 320kbps, ekor rantai) mengirim
+  **link + alamat IP HP** ke server layanan itu. Matikan saklar
+  cadangan pihak ketiga kalau tidak mau; platform itu akan menolak
+  dengan pesan jelas.
+- **Apple Music tidak dipasang**: jalurnya (AplMate) memakai bypass
+  Turnstile. Metode bypass captcha/Turnstile/headless lain juga
+  dilewati (Spotify Spotmate/SoundLoaders/SpotiDown, SnapTik/
+  PinDown challenge, KlickAud verify, Krakenfiles Turnstile, Douyin WAF solver).
+- Bandcamp langsung hanya preview MP3 128kbps. Bilibili tanpa login
+  bisa turun kualitas; label mengikuti kualitas nyata. Spotify
+  klaim 320kbps dari layanan belum terverifikasi. Token beberapa
+  layanan kedaluwarsa — analisis lalu segera unduh.
+- **Belum terbukti di HP**: semua jalur baru baru terbukti dari
+  komputer riset, belum dicoba di Galaxy A56.
 
 ## File
 
-- `NataScrape-v1.3.0.apk` — universal (semua arsitektur CPU),
+- `NataScrape-v1.4.0.apk` — universal (semua arsitektur CPU),
   Android 8 ke atas, ditandatangani keystore yang sama dengan
   versi sebelumnya jadi bisa langsung menimpa instalasi lama
   tanpa uninstall.

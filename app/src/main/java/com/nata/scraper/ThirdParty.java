@@ -23,17 +23,18 @@ import java.util.regex.Pattern;
  * terbukti merespons tanpa API key/login dari VM riset (18 Des 2026,
  * URL media dicek range 200/206):
  * - TikTok: TikWM -> FreeAPI (sumbernya sendiri TikWM) -> Cobalt publik
- *   (co.otomir23.me). SaveReelsFast TikTok tidak dipakai (media 403).
+ *   (co.otomir23.me) -> SSSTik. SaveReelsFast TikTok tidak dipakai (media 403).
  * - Instagram: FastDL (fastdl.to) -> InDown (indown.net) -> Cobalt
  *   publik. FastDL/InDown adalah dua server yang dipakai Mori;
  *   endpoint form AJAX mereka (POST /api/ajaxSearch dengan token
  *   k_exp/k_token dari halaman form) terbukti dari VM 18 Des 2026
  *   untuk reel DhDZ4JSzXCV + Dd1GJ6QybLi (media range 206 video/mp4).
  *   Halaman/embed IG langsung shell kosong, FreeAPI 500.
- * - Facebook: SaveReelsFast -> Cobalt publik.
- * - X: FxTwitter -> Cobalt publik.
+ * - Facebook: SaveReelsFast -> Cobalt publik -> SnapSave.
+ * - X: FxTwitter -> Cobalt publik -> TVD -> Tweeload -> SaveTWT.
+ * - Reddit: RapidSave bila jalur langsung gagal.
  * Tidak terbukti, tidak diimplementasi: TiklyDown, Douyin.wtf,
- * TikMate, LoveTik, SSSTik/SnapTik, SnapInsta/SaveIG,
+ * TikMate, LoveTik, SnapTik, SnapInsta/SaveIG,
  * cobaltapi.cjs.nz, vx/ddinstagram.
  * Privasi: link + IP HP terkirim ke server layanan itu; saklar di
  * layar utama bisa mematikan; hasil dilabeli layanan yang dipakai.
@@ -76,6 +77,12 @@ public final class ThirdParty {
         r = chain.tryService("Cobalt publik", new Service() {
             @Override public Models.ScrapeResult run() throws Exception {
                 return viaCobalt(url, chain.result);
+            }
+        });
+        if (r != null) return r;
+        r = chain.tryService("SSSTik", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return Scrapr.tiktokSsstik(url, chain.result);
             }
         });
         if (r != null) return r;
@@ -127,6 +134,12 @@ public final class ThirdParty {
             }
         });
         if (r != null) return r;
+        r = chain.tryService("SnapSave", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return Scrapr.facebookSnapsave(url, chain.result);
+            }
+        });
+        if (r != null) return r;
         throw chain.failure("Coba lagi nanti, atau pakai NataDL untuk link ini.");
     }
 
@@ -143,6 +156,37 @@ public final class ThirdParty {
         r = chain.tryService("Cobalt publik", new Service() {
             @Override public Models.ScrapeResult run() throws Exception {
                 return viaCobalt(url, chain.result);
+            }
+        });
+        if (r != null) return r;
+        r = chain.tryService("TVD", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return Scrapr.xTvd(url, chain.result);
+            }
+        });
+        if (r != null) return r;
+        r = chain.tryService("Tweeload", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return Scrapr.xTweeload(url, chain.result);
+            }
+        });
+        if (r != null) return r;
+        r = chain.tryService("SaveTWT", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return Scrapr.xSavetwt(url, chain.result);
+            }
+        });
+        if (r != null) return r;
+        throw chain.failure("Coba lagi nanti, atau pakai NataDL untuk link ini.");
+    }
+
+    public static Models.ScrapeResult redditChain(
+            final String url, Models.ScrapeException directError)
+            throws Models.ScrapeException {
+        final Chain chain = new Chain("Reddit", url, directError);
+        Models.ScrapeResult r = chain.tryService("RapidSave", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return Scrapr.redditRapidsave(url, chain.result);
             }
         });
         if (r != null) return r;

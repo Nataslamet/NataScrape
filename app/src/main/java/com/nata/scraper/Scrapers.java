@@ -33,8 +33,10 @@ import java.util.regex.Pattern;
  * (sindikasi embed), Facebook (embed plugin), Pinterest (og + pinimg),
  * Reddit (JSON/embed -> v.redd.it), SoundCloud (api-v2 + client_id
  * dinamis). Instagram beta best-effort (sering kena login wall).
- * YouTube/Spotify/Apple Music sengaja tidak didukung: tanpa pihak
- * ketiga tidak terbukti bisa; YouTube diarahkan ke NataDL.
+ * v1.4.0 menambah jalur terinspirasi coflyn/scrapr (MIT) di
+ * Scrapr.java: platform baru + ekor rantai SSSTik/SnapSave/
+ * Tweeload/RapidSave + YouTube audio saja. Apple Music tetap
+ * tidak didukung karena jalurnya memakai bypass Turnstile.
  */
 public final class Scrapers {
 
@@ -43,7 +45,10 @@ public final class Scrapers {
 
     public static final String SUPPORTED =
             "TikTok, X/Twitter, Facebook (video publik), Pinterest, Reddit, "
-                    + "SoundCloud, dan Instagram (beta)";
+                    + "SoundCloud, Instagram (beta), Threads, Spotify, "
+                    + "Bandcamp, Bilibili, Douyin, RedNote, Pixiv, TeraBox, "
+                    + "YouTube (audio saja), dan file host "
+                    + "(MediaFire, Sfile, Pixeldrain, Catbox, Google Drive)";
 
     public static Models.ScrapeResult scrape(String url)
             throws Models.ScrapeException {
@@ -62,7 +67,7 @@ public final class Scrapers {
     }
 
     /**
-     * Pilihan "Audio saja" untuk Instagram/Facebook/X: server mereka
+     * Pilihan "Audio saja" untuk platform video: server mereka
      * tidak memberi URL audio terpisah, jadi opsi ini menunjuk file
      * video terbaik dan trek audionya diekstrak di HP jadi M4A
      * (tanpa transcode, hanya bila codec-nya AAC — lihat
@@ -73,13 +78,19 @@ public final class Scrapers {
         String platform = result.platform == null ? "" : result.platform;
         if (!platform.startsWith("Instagram")
                 && !platform.startsWith("Facebook")
-                && !platform.startsWith("X")) {
+                && !platform.startsWith("X")
+                && !platform.startsWith("Threads")
+                && !platform.startsWith("Bilibili")
+                && !platform.startsWith("Douyin")
+                && !platform.startsWith("RedNote")
+                && !platform.startsWith("Pinterest")) {
             return;
         }
         Models.MediaOption bestVideo = null;
         for (Models.MediaOption option : result.options) {
             if (option.kind == Models.Kind.AUDIO) return;
-            if (option.kind == Models.Kind.VIDEO && !option.isComposite()) {
+            if (option.kind == Models.Kind.VIDEO && !option.isComposite()
+                    && !option.queueSkip) {
                 if (bestVideo == null
                         || option.sizeBytes > bestVideo.sizeBytes) {
                     bestVideo = option;
@@ -128,7 +139,14 @@ public final class Scrapers {
                 }
             }
             if (host.contains("pinterest.") || host.equals("pin.it")) return pinterest(url);
-            if (host.endsWith("reddit.com") || host.equals("redd.it")) return reddit(url);
+            if (host.endsWith("reddit.com") || host.equals("redd.it")) {
+                try {
+                    return reddit(url);
+                } catch (Models.ScrapeException directError) {
+                    if (!thirdPartyEnabled) throw directError;
+                    return ThirdParty.redditChain(url, directError);
+                }
+            }
             if (host.endsWith("soundcloud.com")) return soundcloud(url);
             if (host.endsWith("instagram.com")) {
                 try {
@@ -138,16 +156,107 @@ public final class Scrapers {
                     return ThirdParty.instagramChain(url, directError);
                 }
             }
-            if (host.endsWith("youtube.com") || host.equals("youtu.be")) {
-                throw fail("YouTube", url,
-                        "YouTube tidak didukung NataScrape (tanpa pihak ketiga "
-                                + "tidak bisa). Pakai NataDL untuk link YouTube ya.",
+            if (host.endsWith("threads.net") || host.endsWith("threads.com")) {
+                if (!thirdPartyEnabled) {
+                    throw fail("Threads", url,
+                            "Threads butuh server pihak ketiga (Threadster); "
+                                    + "nyalakan saklar cadangan pihak ketiga "
+                                    + "untuk mengunduhnya.", null);
+                }
+                return Scrapr.threads(url);
+            }
+            if (host.endsWith("spotify.com") || host.equals("spotify.link")) {
+                if (!thirdPartyEnabled) {
+                    throw fail("Spotify", url,
+                            "Spotify butuh server pihak ketiga (Spotisaver); "
+                                    + "nyalakan saklar cadangan pihak ketiga "
+                                    + "untuk mengunduhnya.", null);
+                }
+                return Scrapr.spotify(url);
+            }
+            if (host.endsWith("bandcamp.com")) {
+                if (thirdPartyEnabled) {
+                    try {
+                        return Scrapr.bandcampDownloader(url);
+                    } catch (Models.ScrapeException e) {
+                        Models.ScrapeResult direct = Scrapr.bandcamp(url);
+                        direct.log.addAll(0, e.log);
+                        direct.addLog("BandcampDownloader gagal ("
+                                + e.getMessage()
+                                + "), memakai jalur langsung 128kbps");
+                        return direct;
+                    }
+                }
+                return Scrapr.bandcamp(url);
+            }
+            if (host.endsWith("bilibili.tv")) {
+                throw fail("Bilibili", url,
+                        "Bilibili.tv belum didukung (jalur scrapr-nya "
+                                + "belum terbukti); pakai link bilibili.com.",
                         null);
             }
-            if (host.endsWith("spotify.com") || host.endsWith("music.apple.com")) {
-                throw fail("Spotify/Apple Music", url,
-                        "Spotify & Apple Music tidak didukung NataScrape. "
-                                + "Yang didukung: " + SUPPORTED + ".", null);
+            if (host.endsWith("bilibili.com") || host.equals("b23.tv")) {
+                return Scrapr.bilibili(url);
+            }
+            if (host.endsWith("pixiv.net")) {
+                return Scrapr.pixiv(url, thirdPartyEnabled);
+            }
+            if (host.endsWith("douyin.com")
+                    || host.endsWith("iesdouyin.com")) {
+                return Scrapr.douyin(url);
+            }
+            if (host.endsWith("rednote.com")
+                    || host.endsWith("xiaohongshu.com")
+                    || host.endsWith("xhslink.com")
+                    || host.endsWith("xhslink.cn")) {
+                return Scrapr.rednote(url);
+            }
+            if (host.contains("terabox") || host.contains("nephobox")
+                    || host.contains("1024tera")) {
+                if (!thirdPartyEnabled) {
+                    throw fail("TeraBox", url,
+                            "TeraBox butuh server pihak ketiga (Sechno); "
+                                    + "nyalakan saklar cadangan pihak ketiga "
+                                    + "untuk mengunduhnya.", null);
+                }
+                return Scrapr.terabox(url);
+            }
+            if (host.endsWith("mediafire.com")) return Scrapr.mediafire(url);
+            if (host.endsWith("sfile.co") || host.endsWith("sfile.mobi")) {
+                return Scrapr.sfile(url);
+            }
+            if (host.endsWith("pixeldrain.com")) {
+                return Scrapr.pixeldrain(url);
+            }
+            if (host.endsWith("catbox.moe")) return Scrapr.catbox(url);
+            if (host.equals("drive.google.com")
+                    || host.equals("docs.google.com")) {
+                return Scrapr.gdrive(url);
+            }
+            if (host.endsWith("krakenfiles.com")) {
+                throw fail("Krakenfiles", url,
+                        "Krakenfiles belum didukung: unduhannya memakai "
+                                + "Turnstile/captcha, jadi jalur bypass "
+                                + "tidak dipasang.", null);
+            }
+            if (host.endsWith("youtube.com") || host.equals("youtu.be")) {
+                if (!thirdPartyEnabled) {
+                    throw fail("YouTube (audio saja)", url,
+                            "YouTube di NataScrape hanya audio saja via "
+                                    + "server pihak ketiga "
+                                    + "(YTMP3.gg/Convert1s); nyalakan saklar "
+                                    + "cadangan pihak ketiga, atau pakai "
+                                    + "NataDL untuk video YouTube.",
+                            null);
+                }
+                return Scrapr.youtubeAudio(url);
+            }
+            if (host.endsWith("music.apple.com")) {
+                throw fail("Apple Music", url,
+                        "Apple Music belum didukung NataScrape: satu-satunya "
+                                + "jalur dari scrapr (AplMate) memakai bypass "
+                                + "Turnstile, jadi tidak dipasang. Yang "
+                                + "didukung: " + SUPPORTED + ".", null);
             }
             throw fail("Tidak dikenal", url,
                     "Link dari " + (host.isEmpty() ? "situs itu" : host)
@@ -1412,6 +1521,25 @@ public final class Scrapers {
         if (host.endsWith("reddit.com") || host.equals("redd.it")) return "Reddit";
         if (host.endsWith("soundcloud.com")) return "SoundCloud";
         if (host.endsWith("instagram.com")) return "Instagram (beta)";
+        if (host.contains("threads.")) return "Threads";
+        if (host.contains("spotify")) return "Spotify";
+        if (host.endsWith("bandcamp.com")) return "Bandcamp";
+        if (host.contains("bilibili")) return "Bilibili";
+        if (host.endsWith("pixiv.net")) return "Pixiv";
+        if (host.contains("douyin")) return "Douyin";
+        if (host.contains("rednote") || host.contains("xiaohongshu")
+                || host.contains("xhslink")) return "RedNote";
+        if (host.contains("youtube") || host.equals("youtu.be")) {
+            return "YouTube (audio saja)";
+        }
+        if (host.contains("music.apple")) return "Apple Music";
+        if (host.contains("terabox")) return "TeraBox";
+        if (host.endsWith("mediafire.com")) return "MediaFire";
+        if (host.contains("sfile.")) return "Sfile";
+        if (host.endsWith("pixeldrain.com")) return "Pixeldrain";
+        if (host.endsWith("catbox.moe")) return "Catbox";
+        if (host.contains("google.com")) return "Google Drive";
+        if (host.endsWith("krakenfiles.com")) return "Krakenfiles";
         return "platform itu";
     }
 

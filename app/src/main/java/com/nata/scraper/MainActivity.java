@@ -100,7 +100,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         super.onCreate(savedInstanceState);
         manager = DownloadManager.get(this);
         setContentView(buildUi());
-        handleIntent(getIntent(), true);
+        handleIntent(getIntent(), savedInstanceState == null);
         refresh();
         if (UpdateChecker.autoCheckDue(this)) checkUpdate(false);
     }
@@ -136,28 +136,56 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
     private void handleIntent(Intent intent, boolean autoAnalyze) {
         if (intent == null) return;
-        String shared = null;
-        if (Intent.ACTION_SEND.equals(intent.getAction())) {
-            shared = intent.getStringExtra(Intent.EXTRA_TEXT);
-            if (shared == null) {
-                CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-                if (cs != null) shared = cs.toString();
-            }
+        String action = intent.getAction();
+        if (!Intent.ACTION_SEND.equals(action)
+                && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        // Teks share TikTok/IG biasanya "judul + link": kumpulkan dari
+        // EXTRA_TEXT (tunggal/daftar), EXTRA_SUBJECT, dan ClipData,
+        // lalu ekstrak link-nya saja.
+        StringBuilder shared = new StringBuilder();
+        appendShared(shared, intent.getCharSequenceExtra(Intent.EXTRA_TEXT));
+        ArrayList<CharSequence> texts =
+                intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT);
+        if (texts != null) {
+            for (CharSequence cs : texts) appendShared(shared, cs);
         }
-        List<String> urls = extractUrls(shared);
-        if (!urls.isEmpty()) {
-            String joined = joinLines(urls);
-            urlInput.setText(joined);
-            urlInput.setSelection(joined.length());
-            if (autoAnalyze && !manager.isBusy()) {
-                if (urls.size() > 1) {
-                    requestDownloadPermissions();
-                    manager.startQueue(urls);
-                } else {
-                    manager.analyze(urls.get(0));
+        appendShared(shared, intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT));
+        ClipData clip = intent.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                ClipData.Item item = clip.getItemAt(i);
+                if (item.getText() != null) appendShared(shared, item.getText());
+                if (item.getUri() != null) {
+                    appendShared(shared, item.getUri().toString());
                 }
             }
         }
+        // Intent dikonsumsi supaya recreate/rotasi tidak menganalisis ulang.
+        setIntent(new Intent(Intent.ACTION_MAIN));
+        List<String> urls = extractUrls(shared.toString());
+        if (urls.isEmpty()) {
+            toast("Tidak ada link di teks yang dibagikan.");
+            return;
+        }
+        String joined = joinLines(urls);
+        urlInput.setText(joined);
+        urlInput.setSelection(joined.length());
+        if (!autoAnalyze) return;
+        if (manager.isBusy()) {
+            toast("Link ditempel. Aplikasi lagi sibuk — tekan Analisis "
+                    + "setelah proses sekarang selesai.");
+        } else if (urls.size() > 1) {
+            requestDownloadPermissions();
+            manager.startQueue(urls);
+        } else {
+            manager.analyze(urls.get(0));
+        }
+    }
+
+    private static void appendShared(StringBuilder sb, CharSequence text) {
+        if (text == null || text.length() == 0) return;
+        if (sb.length() > 0) sb.append('\n');
+        sb.append(text);
     }
 
     private void autoFillFromClipboard() {
@@ -802,7 +830,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.addView(buttonRow, rowParams);
 
         final Switch thirdPartySwitch = new Switch(this);
-        thirdPartySwitch.setText("Cadangan pihak ketiga (FastDL/InDown/TikWM/Cobalt/dll) kalau jalur langsung gagal"
+        thirdPartySwitch.setText("Server pihak ketiga (FastDL/InDown/TikWM/Cobalt/Threadster/Spotisaver/dll)"
                 + " \u2014 link dikirim ke server mereka");
         thirdPartySwitch.setTextColor(COLOR_TEXT);
         thirdPartySwitch.setTextSize(14);
@@ -1052,7 +1080,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         }
         TextView credit = text(
                 "NataScrape" + (versionName.isEmpty() ? "" : " v" + versionName)
-                        + "\nDibuat oleh Nata (Nataslamet) bersama Muse.",
+                        + "\nDibuat oleh Nata (Nataslamet) bersama Muse."
+                        + "\nJalur tambahan terinspirasi scrapr (MIT) "
+                        + "github.com/coflyn/scrapr.",
                 13, COLOR_MUTED);
         credit.setPadding(0, dp(28), 0, 0);
         root.addView(credit);

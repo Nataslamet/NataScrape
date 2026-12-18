@@ -20,7 +20,8 @@ import java.util.Locale;
 
 /**
  * Menyalin hasil download ke folder publik: video -> Movies/<folder>,
- * audio -> Music/<folder>, foto -> Pictures/<folder> (folder bisa
+ * audio -> Music/<folder>, foto -> Pictures/<folder>, file umum ->
+ * Downloads/<folder> (folder bisa
  * diganti user di pengaturan, default NataScrape).
  * Android 10+ memakai MediaStore (tanpa izin storage); Android lama
  * menyalin langsung. Kalau keduanya gagal, file disimpan di folder
@@ -126,6 +127,8 @@ public final class MediaSaver {
                 return "Music/" + subfolder;
             case IMAGE:
                 return "Pictures/" + subfolder;
+            case FILE:
+                return "Downloads/" + subfolder;
             default:
                 return "Movies/" + subfolder;
         }
@@ -143,6 +146,9 @@ public final class MediaSaver {
                 break;
             case IMAGE:
                 collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                break;
+            case FILE:
+                collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
                 break;
             default:
                 collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
@@ -184,6 +190,9 @@ public final class MediaSaver {
                 break;
             case IMAGE:
                 publicDir = Environment.DIRECTORY_PICTURES;
+                break;
+            case FILE:
+                publicDir = Environment.DIRECTORY_DOWNLOADS;
                 break;
             default:
                 publicDir = Environment.DIRECTORY_MOVIES;
@@ -345,11 +354,20 @@ public final class MediaSaver {
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".webp")) return "image/webp";
         if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".pdf")) return "application/pdf";
+        if (lower.endsWith(".zip")) return "application/zip";
+        if (lower.endsWith(".apk")) {
+            return "application/vnd.android.package-archive";
+        }
+        if (lower.endsWith(".txt")) return "text/plain";
+        if (lower.endsWith(".json")) return "application/json";
         switch (kind) {
             case AUDIO:
                 return "audio/*";
             case IMAGE:
                 return "image/*";
+            case FILE:
+                return "application/octet-stream";
             default:
                 return "video/*";
         }

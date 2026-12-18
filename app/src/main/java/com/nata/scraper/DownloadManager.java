@@ -519,8 +519,10 @@ public final class DownloadManager {
         Models.MediaOption composite = null;
         Models.MediaOption audio = null;
         Models.MediaOption image = null;
+        Models.MediaOption file = null;
         for (Models.MediaOption option : scraped.options) {
             if (option.extractAudio) continue;
+            if (option.queueSkip) continue;
             if (option.label.startsWith("Thumbnail")) continue;
             if (option.isComposite()) {
                 if (composite == null) composite = option;
@@ -533,12 +535,19 @@ public final class DownloadManager {
                 if (audio == null) audio = option;
             } else if (option.kind == Models.Kind.IMAGE) {
                 if (image == null) image = option;
+            } else if (option.kind == Models.Kind.FILE) {
+                if (file == null) file = option;
             }
+        }
+        // TeraBox memberi file utuh + stream HLS: file utuh menang.
+        if (file != null && bestVideo != null && bestVideo.hls) {
+            return file;
         }
         if (bestVideo != null) return bestVideo;
         if (composite != null) return composite;
         if (audio != null) return audio;
-        return image;
+        if (image != null) return image;
+        return file;
     }
 
     /**
@@ -583,15 +592,32 @@ public final class DownloadManager {
                                 scraped.username);
                         final String baseTitle = scraped.title.isEmpty()
                                 ? scraped.platform : scraped.title;
-                        List<Models.MediaOption> images =
-                                scraped.imageOptions();
                         Models.MediaOption best = pickBestOption(scraped);
+                        // Album/carousel: semua item sejenis terbaik
+                        // diunduh (foto carousel, album Spotify/Bandcamp,
+                        // album file host), kecuali opsi duplikat.
+                        final List<Models.MediaOption> images =
+                                new ArrayList<>();
+                        if (best != null
+                                && (best.kind == Models.Kind.IMAGE
+                                        || best.kind == Models.Kind.AUDIO
+                                        || best.kind == Models.Kind.FILE)) {
+                            for (Models.MediaOption option
+                                    : scraped.options) {
+                                if (option.kind == best.kind
+                                        && !option.extractAudio
+                                        && !option.queueSkip
+                                        && !option.label.startsWith(
+                                                "Thumbnail")) {
+                                    images.add(option);
+                                }
+                            }
+                        }
                         if (best == null) {
                             throw new IOException(
                                     "Tidak ada file yang bisa diunduh");
                         }
-                        if (best.kind == Models.Kind.IMAGE
-                                && images.size() >= 2) {
+                        if (images.size() >= 2) {
                             int photoOk = 0;
                             for (int j = 0; j < images.size(); j++) {
                                 if (cancelled) break;
@@ -618,7 +644,7 @@ public final class DownloadManager {
                                                                 / total,
                                                         "Link " + (index + 1)
                                                                 + "/" + total
-                                                                + " \u2022 foto "
+                                                                + " \u2022 item "
                                                                 + (photoIndex + 1)
                                                                 + "/"
                                                                 + images.size());
@@ -638,7 +664,7 @@ public final class DownloadManager {
                             }
                             summary.append("\n\u2713 ").append(baseTitle)
                                     .append(" (").append(photoOk)
-                                    .append(" foto)");
+                                    .append(" item)");
                         } else {
                             MediaSaver.Result saved = downloadOne(scraped,
                                     best,
@@ -822,8 +848,17 @@ public final class DownloadManager {
         downloadLog.add("Unduhan pilihan: " + option.label);
         HttpURLConnection conn;
         try {
-            conn = http.openStream(option.url, option.referer,
-                    option.userAgent, option.cookie, downloadLog);
+            if (option.postBody != null && !option.postBody.isEmpty()) {
+                conn = http.openPostStream(option.url,
+                        option.postBody.getBytes(
+                                java.nio.charset.StandardCharsets.UTF_8),
+                        option.postContentType, option.referer,
+                        option.userAgent, option.cookie,
+                        option.postHeaders, downloadLog);
+            } else {
+                conn = http.openStream(option.url, option.referer,
+                        option.userAgent, option.cookie, downloadLog);
+            }
         } finally {
             scraped.log.addAll(downloadLog);
             final String logText = scraped.logText();
