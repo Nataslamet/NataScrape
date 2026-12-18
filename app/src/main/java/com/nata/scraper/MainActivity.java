@@ -1,0 +1,600 @@
+package com.nata.scraper;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * UI NataScrape: satu layar, tema gelap, Bahasa Indonesia.
+ * State dipegang DownloadManager; layar ini hanya menampilkannya.
+ */
+public class MainActivity extends Activity implements DownloadManager.Listener {
+
+    private static final int COLOR_BG = Color.parseColor("#0F1115");
+    private static final int COLOR_CARD = Color.parseColor("#1A1E26");
+    private static final int COLOR_CARD_STROKE = Color.parseColor("#2A303C");
+    private static final int COLOR_TEXT = Color.parseColor("#F2F4F8");
+    private static final int COLOR_MUTED = Color.parseColor("#9AA3B2");
+    private static final int COLOR_ACCENT = Color.parseColor("#8B7CFF");
+    private static final int COLOR_ACCENT_DARK = Color.parseColor("#1D1838");
+    private static final int COLOR_ERROR = Color.parseColor("#FF8A80");
+    private static final Pattern URL_PATTERN =
+            Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
+
+    private DownloadManager manager;
+    private EditText urlInput;
+    private Button pasteButton;
+    private Button analyzeButton;
+    private Button downloadButton;
+    private Button cancelButton;
+    private Button copyLogButton;
+    private LinearLayout infoCard;
+    private ImageView thumbnailView;
+    private TextView infoTitle;
+    private TextView infoMeta;
+    private RadioGroup optionGroup;
+    private LinearLayout progressSection;
+    private ProgressBar progressBar;
+    private TextView progressText;
+    private TextView statusText;
+    private TextView messageText;
+    private LinearLayout historyContainer;
+    private int shownHistoryVersion = -1;
+    private Models.ScrapeResult shownResult = null;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        manager = DownloadManager.get(this);
+        setContentView(buildUi());
+        handleIntent(getIntent(), true);
+        refresh();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent, true);
+        refresh();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        manager.addListener(this);
+        autoFillFromClipboard();
+        refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        manager.removeListener(this);
+        super.onPause();
+    }
+
+    @Override
+    public void onStateChanged() {
+        refresh();
+    }
+
+    // ------------------------------------------------------------ intent & clipboard
+
+    private void handleIntent(Intent intent, boolean autoAnalyze) {
+        if (intent == null) return;
+        String shared = null;
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            shared = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (shared == null) {
+                CharSequence cs = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                if (cs != null) shared = cs.toString();
+            }
+        }
+        String url = extractUrl(shared);
+        if (url != null) {
+            urlInput.setText(url);
+            urlInput.setSelection(url.length());
+            if (autoAnalyze && !manager.isBusy()) manager.analyze(url);
+        }
+    }
+
+    private void autoFillFromClipboard() {
+        if (urlInput.getText().toString().trim().length() > 0) return;
+        String url = extractUrl(readClipboard());
+        if (url != null) {
+            urlInput.setText(url);
+            urlInput.setSelection(url.length());
+        }
+    }
+
+    private String readClipboard() {
+        try {
+            ClipboardManager clipboard =
+                    (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null && clipboard.hasPrimaryClip()) {
+                ClipData clip = clipboard.getPrimaryClip();
+                if (clip != null && clip.getItemCount() > 0) {
+                    CharSequence text = clip.getItemAt(0).coerceToText(this);
+                    if (text != null) return text.toString();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    static String extractUrl(String text) {
+        if (text == null) return null;
+        Matcher matcher = URL_PATTERN.matcher(text.trim());
+        if (matcher.find()) {
+            String url = matcher.group();
+            while (url.length() > 0
+                    && ").,;:!?".indexOf(url.charAt(url.length() - 1)) >= 0) {
+                url = url.substring(0, url.length() - 1);
+            }
+            return url;
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------ aksi
+
+    private void onPasteClicked() {
+        String clipboard = readClipboard();
+        String url = extractUrl(clipboard);
+        if (url != null) {
+            urlInput.setText(url);
+            urlInput.setSelection(url.length());
+        } else if (clipboard != null && !clipboard.trim().isEmpty()) {
+            urlInput.setText(clipboard.trim());
+            toast("Clipboard ditempel, tapi sepertinya bukan link.");
+        } else {
+            toast("Clipboard kosong. Copy link dulu dari TikTok/X/dll.");
+        }
+    }
+
+    private String currentUrlOrWarn() {
+        String raw = urlInput.getText().toString().trim();
+        String url = extractUrl(raw);
+        if (url == null) {
+            toast("Masukkan link yang valid dulu (diawali https://).");
+            return null;
+        }
+        if (!url.equals(raw)) urlInput.setText(url);
+        return url;
+    }
+
+    private void onAnalyzeClicked() {
+        String url = currentUrlOrWarn();
+        if (url != null) manager.analyze(url);
+    }
+
+    private void onDownloadClicked() {
+        Models.ScrapeResult result = manager.result;
+        if (result == null) {
+            toast("Analisis link-nya dulu ya.");
+            return;
+        }
+        int checkedId = optionGroup.getCheckedRadioButtonId();
+        int index = checkedId >= 1000 ? checkedId - 1000 : 0;
+        if (index < 0 || index >= result.options.size()) index = 0;
+        requestNotificationPermissionIfNeeded();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 11);
+        }
+        manager.startDownload(result, result.options.get(index));
+    }
+
+    private void onCopyLogClicked() {
+        if (manager.lastLog == null || manager.lastLog.isEmpty()) {
+            toast("Belum ada log. Analisis link dulu.");
+            return;
+        }
+        ClipboardManager clipboard =
+                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(
+                    ClipData.newPlainText("NataScrape log", manager.lastLog));
+            toast("Log tersalin. Tempel ke chat buat lapor error.");
+        }
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS}, 12);
+        }
+    }
+
+    private void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    }
+
+    // ------------------------------------------------------------ refresh UI
+
+    private void refresh() {
+        boolean busy = manager.isBusy();
+        analyzeButton.setEnabled(!busy);
+        pasteButton.setEnabled(!busy);
+        downloadButton.setEnabled(!busy && manager.result != null);
+        cancelButton.setVisibility(manager.downloading ? View.VISIBLE : View.GONE);
+        copyLogButton.setVisibility(
+                manager.lastLog != null && !manager.lastLog.isEmpty()
+                        ? View.VISIBLE : View.GONE);
+
+        if (manager.result != shownResult) {
+            shownResult = manager.result;
+            rebuildInfoCard();
+        }
+        infoCard.setVisibility(manager.result != null ? View.VISIBLE : View.GONE);
+
+        progressSection.setVisibility(
+                manager.downloading || manager.analyzing ? View.VISIBLE : View.GONE);
+        if (manager.analyzing) {
+            progressBar.setIndeterminate(true);
+            progressText.setText("Menganalisis…");
+        } else if (manager.downloading) {
+            if (manager.progressPercent >= 0) {
+                progressBar.setIndeterminate(false);
+                progressBar.setProgress(manager.progressPercent);
+                progressText.setText(manager.progressPercent + "%  "
+                        + manager.progressDetail);
+            } else {
+                progressBar.setIndeterminate(true);
+                progressText.setText(manager.progressDetail);
+            }
+        }
+
+        statusText.setText(manager.statusText);
+        statusText.setVisibility(manager.statusText.isEmpty() ? View.GONE : View.VISIBLE);
+        messageText.setText(manager.messageText);
+        messageText.setTextColor(manager.messageIsError ? COLOR_ERROR : COLOR_MUTED);
+        messageText.setVisibility(
+                manager.messageText.isEmpty() ? View.GONE : View.VISIBLE);
+
+        if (shownHistoryVersion != manager.historyVersion) {
+            shownHistoryVersion = manager.historyVersion;
+            rebuildHistory();
+        }
+    }
+
+    private void rebuildInfoCard() {
+        Models.ScrapeResult result = manager.result;
+        optionGroup.removeAllViews();
+        if (result == null) return;
+        infoTitle.setText(result.title.isEmpty() ? "(tanpa judul)" : result.title);
+        StringBuilder meta = new StringBuilder(result.platform);
+        if (!result.author.isEmpty()) meta.append(" • ").append(result.author);
+        if (result.durationSec > 0) {
+            meta.append(" • ").append(formatDuration(result.durationSec));
+        }
+        if (!result.note.isEmpty()) meta.append("\n").append(result.note);
+        infoMeta.setText(meta.toString());
+        if (manager.thumbnailBitmap != null) {
+            thumbnailView.setImageBitmap(manager.thumbnailBitmap);
+            thumbnailView.setVisibility(View.VISIBLE);
+        } else {
+            thumbnailView.setVisibility(View.GONE);
+        }
+        for (int i = 0; i < result.options.size(); i++) {
+            RadioButton radio = new RadioButton(this);
+            radio.setId(1000 + i);
+            radio.setText(result.options.get(i).label);
+            radio.setTextColor(COLOR_TEXT);
+            radio.setTextSize(15);
+            radio.setPadding(dp(4), dp(8), dp(4), dp(8));
+            optionGroup.addView(radio);
+            if (i == 0) radio.setChecked(true);
+        }
+    }
+
+    private static String formatDuration(long seconds) {
+        long h = seconds / 3600;
+        long m = (seconds % 3600) / 60;
+        long s = seconds % 60;
+        if (h > 0) return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
+        return String.format(Locale.US, "%d:%02d", m, s);
+    }
+
+    private void rebuildHistory() {
+        historyContainer.removeAllViews();
+        List<HistoryStore.Entry> entries = manager.history();
+        if (entries.isEmpty()) {
+            TextView empty = text("Belum ada riwayat download.", 14, COLOR_MUTED);
+            historyContainer.addView(empty);
+            return;
+        }
+        SimpleDateFormat format =
+                new SimpleDateFormat("d MMM yyyy HH:mm", new Locale("id", "ID"));
+        for (final HistoryStore.Entry entry : entries) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(cardBackground());
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowParams.bottomMargin = dp(8);
+            row.setLayoutParams(rowParams);
+
+            TextView title = text(entry.title, 15, COLOR_TEXT);
+            title.setMaxLines(2);
+            row.addView(title);
+            String detail = entry.platform
+                    + (entry.format.isEmpty() ? "" : " • " + entry.format)
+                    + " • " + format.format(new Date(entry.timeMillis))
+                    + "\n" + entry.location;
+            row.addView(text(detail, 13, COLOR_MUTED));
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openHistoryEntry(entry);
+                }
+            });
+            historyContainer.addView(row);
+        }
+    }
+
+    private void openHistoryEntry(HistoryStore.Entry entry) {
+        if (entry.uri == null || entry.uri.isEmpty()) return;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(Uri.parse(entry.uri),
+                    entry.mime.isEmpty() ? "*/*" : entry.mime);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(intent);
+        } catch (Exception e) {
+            toast("Tidak ada aplikasi untuk membuka file ini.");
+        }
+    }
+
+    // ------------------------------------------------------------ bangun UI
+
+    private View buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(COLOR_BG);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(28), dp(20), dp(28));
+        scroll.addView(root);
+
+        TextView title = text("NataScrape", 30, COLOR_TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(title);
+        TextView subtitle = text(
+                "Downloader scraping langsung dari HP, tanpa pihak ketiga.\n"
+                        + "Didukung: TikTok, X, Facebook publik, Pinterest, Reddit, "
+                        + "SoundCloud, Instagram (beta).\n"
+                        + "YouTube pakai NataDL ya.",
+                14, COLOR_MUTED);
+        subtitle.setPadding(0, dp(4), 0, dp(18));
+        root.addView(subtitle);
+
+        urlInput = new EditText(this);
+        urlInput.setHint("Tempel link di sini…");
+        urlInput.setHintTextColor(COLOR_MUTED);
+        urlInput.setTextColor(COLOR_TEXT);
+        urlInput.setTextSize(15);
+        urlInput.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        urlInput.setSingleLine(true);
+        urlInput.setPadding(dp(14), dp(12), dp(14), dp(12));
+        urlInput.setBackground(cardBackground());
+        root.addView(urlInput, matchWrap());
+
+        LinearLayout buttonRow = new LinearLayout(this);
+        buttonRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowParams = matchWrap();
+        rowParams.topMargin = dp(12);
+        pasteButton = button("Tempel", false);
+        pasteButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onPasteClicked();
+            }
+        });
+        analyzeButton = button("Analisis", true);
+        analyzeButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onAnalyzeClicked();
+            }
+        });
+        LinearLayout.LayoutParams pasteParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        pasteParams.rightMargin = dp(8);
+        buttonRow.addView(pasteButton, pasteParams);
+        buttonRow.addView(analyzeButton, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(buttonRow, rowParams);
+
+        infoCard = new LinearLayout(this);
+        infoCard.setOrientation(LinearLayout.VERTICAL);
+        infoCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        infoCard.setBackground(cardBackground());
+        LinearLayout.LayoutParams cardParams = matchWrap();
+        cardParams.topMargin = dp(16);
+        thumbnailView = new ImageView(this);
+        thumbnailView.setAdjustViewBounds(true);
+        thumbnailView.setMaxHeight(dp(220));
+        thumbnailView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        infoCard.addView(thumbnailView, matchWrap());
+        infoTitle = text("", 17, COLOR_TEXT);
+        infoTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        infoTitle.setPadding(0, dp(10), 0, 0);
+        infoCard.addView(infoTitle);
+        infoMeta = text("", 14, COLOR_MUTED);
+        infoMeta.setPadding(0, dp(4), 0, dp(6));
+        infoCard.addView(infoMeta);
+        optionGroup = new RadioGroup(this);
+        optionGroup.setOrientation(RadioGroup.VERTICAL);
+        infoCard.addView(optionGroup);
+        root.addView(infoCard, cardParams);
+
+        downloadButton = button("Download", true);
+        downloadButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onDownloadClicked();
+            }
+        });
+        LinearLayout.LayoutParams downloadParams = matchWrap();
+        downloadParams.topMargin = dp(16);
+        root.addView(downloadButton, downloadParams);
+
+        cancelButton = button("Batalkan download", false);
+        cancelButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                manager.cancel();
+            }
+        });
+        LinearLayout.LayoutParams cancelParams = matchWrap();
+        cancelParams.topMargin = dp(8);
+        root.addView(cancelButton, cancelParams);
+
+        progressSection = new LinearLayout(this);
+        progressSection.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams progressParams = matchWrap();
+        progressParams.topMargin = dp(16);
+        progressBar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressSection.addView(progressBar, matchWrap());
+        progressText = text("", 14, COLOR_MUTED);
+        progressText.setPadding(0, dp(6), 0, 0);
+        progressSection.addView(progressText);
+        root.addView(progressSection, progressParams);
+
+        statusText = text("", 14, COLOR_MUTED);
+        statusText.setPadding(0, dp(14), 0, 0);
+        root.addView(statusText);
+        messageText = text("", 14, COLOR_ERROR);
+        messageText.setPadding(0, dp(8), 0, 0);
+        root.addView(messageText);
+
+        copyLogButton = button("Salin log", false);
+        copyLogButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onCopyLogClicked();
+            }
+        });
+        LinearLayout.LayoutParams logParams = matchWrap();
+        logParams.topMargin = dp(12);
+        root.addView(copyLogButton, logParams);
+
+        LinearLayout historyHeader = new LinearLayout(this);
+        historyHeader.setOrientation(LinearLayout.HORIZONTAL);
+        historyHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams headerParams = matchWrap();
+        headerParams.topMargin = dp(28);
+        TextView historyTitle = text("Riwayat", 19, COLOR_TEXT);
+        historyTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        historyHeader.addView(historyTitle, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button clearButton = button("Hapus riwayat", false);
+        clearButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                manager.clearHistory();
+                toast("Riwayat dihapus (file tidak ikut terhapus).");
+            }
+        });
+        historyHeader.addView(clearButton);
+        root.addView(historyHeader, headerParams);
+
+        historyContainer = new LinearLayout(this);
+        historyContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams historyParams = matchWrap();
+        historyParams.topMargin = dp(10);
+        root.addView(historyContainer, historyParams);
+
+        TextView footer = text(
+                "NataScrape v1.0 • tanpa iklan, tanpa login, tanpa tracking. "
+                        + "Scraper bisa patah kalau platform mengubah halamannya; "
+                        + "kalau error, salin log dan laporkan.",
+                12, COLOR_MUTED);
+        footer.setPadding(0, dp(24), 0, 0);
+        root.addView(footer);
+
+        return scroll;
+    }
+
+    private TextView text(String value, int sizeSp, int color) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(sizeSp);
+        view.setTextColor(color);
+        return view;
+    }
+
+    private Button button(String label, boolean primary) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(15);
+        button.setAllCaps(false);
+        button.setTextColor(primary ? Color.WHITE : COLOR_TEXT);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(primary ? COLOR_ACCENT : COLOR_CARD);
+        if (!primary) bg.setStroke(dp(1), COLOR_CARD_STROKE);
+        button.setBackground(bg);
+        button.setPadding(dp(14), dp(10), dp(14), dp(10));
+        return button;
+    }
+
+    private GradientDrawable cardBackground() {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor(COLOR_CARD);
+        bg.setStroke(dp(1), COLOR_CARD_STROKE);
+        return bg;
+    }
+
+    private LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

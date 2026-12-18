@@ -1,0 +1,123 @@
+# NataScrape
+
+Downloader Android berbasis **scraping langsung di HP** — tempel/share link,
+aplikasi membaca halaman platform-nya, mencari alamat file media aslinya,
+lalu mengunduhnya ke galeri/pemutar musik. Tanpa iklan, tanpa login,
+tanpa tracking, dan **tanpa layanan downloader pihak ketiga**: link kamu
+hanya dikirim ke platform asalnya (TikTok, X, dll), bukan ke server orang
+lain.
+
+Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
+ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
+YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
+
+- Package: `com.nata.scraper`, versi 1.0 (versionCode 1)
+- minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
+  tanpa native library, ukuran ±53 KB)
+- UI Bahasa Indonesia, tema gelap
+- Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
+
+## Platform yang didukung
+
+Berdasarkan uji scraping langsung tanpa login/API key/pihak ketiga
+(18 Desember 2026):
+
+| Platform | Jalur | Catatan |
+|---|---|---|
+| TikTok | JSON rehydration halaman video | Pilihan varian bitrate + standar; watermark belum terverifikasi, jadi tidak diklaim tanpa watermark |
+| X/Twitter | Endpoint sindikasi embed | Varian MP4 per bitrate, foto ukuran asli |
+| Facebook | Embed plugin (`hd_src`/`sd_src`) | Hanya video publik; reels/story/privat biasanya butuh login |
+| Pinterest | og tags + varian pinimg | Foto sampai varian terbesar yang ada (1200x); `/originals/` hanya kalau terbukti hidup |
+| Reddit | JSON publik / embed → v.redd.it | Video HLS per resolusi, foto & galeri |
+| SoundCloud | api-v2 + client_id dinamis | Progressive/HLS; track Go+ mungkin hanya preview; playlist belum didukung |
+| Instagram | Embed/og tags | **Beta**: sering kena login wall, error ditampilkan apa adanya |
+
+Sengaja **tidak** didukung: YouTube, Spotify, Apple Music, Threads —
+tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
+
+## Fitur
+
+1. **Input link** — kolom tempel + tombol Tempel (clipboard otomatis
+   terisi kalau berisi link), tombol Analisis. Dari aplikasi lain:
+   **Share → NataScrape** langsung menganalisis.
+2. **Analisis** — judul, penulis, durasi, thumbnail, dan pilihan
+   kualitas/format yang benar-benar ditemukan di halaman (tidak
+   mengarang pilihan).
+3. **Download** — progress persen + ukuran, tombol Batal, foreground
+   service + notifikasi progress (ada tombol Batal di notifikasi)
+   supaya download lanjut saat aplikasi di-background/layar mati.
+   Izin notifikasi ditolak pun download tetap jalan.
+4. **HLS** (SoundCloud, Reddit) — playlist + segmen diunduh lalu
+   digabung jadi satu file, termasuk playlist varian (resolusi bisa
+   dipilih untuk Reddit), init segment, byte-range, dan enkripsi
+   AES-128. Metode kunci lain ditolak dengan error jelas.
+5. **Penyimpanan** — video ke `Movies/NataScrape`, audio ke
+   `Music/NataScrape`, foto ke `Pictures/NataScrape` (MediaStore di
+   Android 10+, tanpa izin storage). Nama file aman, duplikat otomatis
+   diberi nomor.
+6. **Riwayat** — daftar download selesai (judul, platform, format,
+   tanggal, lokasi), ketuk untuk membuka file, tombol hapus riwayat.
+7. **Salin log** — kalau scraper patah, tombol ini menyalin log
+   (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
+
+## Cara pakai
+
+1. Install `NataScrape-v1.0.apk` (izinkan "install aplikasi tidak
+   dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
+2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
+   atau Share → NataScrape.
+3. Tekan **Analisis**, pilih kualitas/format, tekan **Download**.
+4. Boleh pindah aplikasi / matikan layar; progress ada di notifikasi.
+5. Hasilnya ada di galeri (video/foto) atau pemutar musik (audio),
+   folder `NataScrape`.
+
+## Cara build
+
+Prasyarat: JDK 17 dan Android SDK platform 34 + build-tools 34.0.0.
+
+```bash
+# Build manual (aapt2 + javac + d8 + zipalign + apksigner)
+KEYSTORE_PASSWORD='password-keystore-kamu' ./build.sh
+
+# Atau Gradle di mesin normal
+KEYSTORE_PASSWORD='password-keystore-kamu' ./build.sh --gradle
+```
+
+Kalau file `natascrape-release.keystore` belum ada, build manual
+membuatnya. Keystore dan password **tidak boleh** masuk repo
+(sudah di-`.gitignore`); simpan baik-baik supaya APK update bisa
+menimpa versi lama tanpa uninstall.
+
+## Batasan jujur
+
+- **Scraper bisa patah** saat platform mengubah HTML/endpoint-nya.
+  Itu sifat scraping; perbaikannya lewat rilis APK baru. Tombol
+  Salin log membantu melaporkan error-nya.
+- **Login wall / wilayah**: sebagian konten Instagram/Facebook/X/
+  SoundCloud tetap gagal tanpa akun (privat, story, batas umur,
+  region lock, Go+).
+- **Belum dites di HP fisik** saat v1.0 dirilis: yang terverifikasi
+  adalah build, tanda tangan, dan isi APK, plus uji jalur scraping
+  dari komputer riset. Hasil gabungan segmen HLS (terutama video
+  Reddit `.ts`) perlu dites pemutarannya di galeri.
+- TikTok: pilihan file dilabeli apa adanya; **tidak diklaim tanpa
+  watermark** karena belum terverifikasi visual.
+- Satu download dalam satu waktu, belum ada antrean/jadwal/playlist.
+
+## Privasi
+
+Tidak ada server NataScrape, tidak ada analytics/tracking, tidak ada
+akun. Request hanya pergi ke platform asal link (dan CDN medianya)
+langsung dari HP kamu. Riwayat download disimpan lokal di aplikasi.
+
+## Lisensi & atribusi
+
+Kode NataScrape orisinal, dilisensikan **GPL-3.0** (lihat `LICENSE`).
+Jalur scraping per platform dipilih berdasarkan riset mandiri
+(uji langsung tanpa login/API key/pihak ketiga, Desember 2026);
+Mori (coflyn/Mori, GPL-3.0) hanya referensi fitur — tidak ada kode
+Mori yang disalin, dan berbeda dari Mori, NataScrape tidak mengirim
+link ke layanan downloader pihak ketiga.
+
+Unduh hanya konten yang kamu punya hak untuk menyimpannya, dan patuhi
+ketentuan layanan tiap platform.

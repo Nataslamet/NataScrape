@@ -1,0 +1,941 @@
+package com.nata.scraper;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Scraper per platform, porting prototipe riset Python (18 Des 2026).
+ * Prinsip: tanpa login, tanpa API key, tanpa layanan pihak ketiga.
+ * Semua request langsung dari HP ke platform-nya.
+ *
+ * Jalur yang terbukti dari VM riset: TikTok (JSON rehydration), X
+ * (sindikasi embed), Facebook (embed plugin), Pinterest (og + pinimg),
+ * Reddit (JSON/embed -> v.redd.it), SoundCloud (api-v2 + client_id
+ * dinamis). Instagram beta best-effort (sering kena login wall).
+ * YouTube/Spotify/Apple Music sengaja tidak didukung: tanpa pihak
+ * ketiga tidak terbukti bisa; YouTube diarahkan ke NataDL.
+ */
+public final class Scrapers {
+
+    private Scrapers() {
+    }
+
+    public static final String SUPPORTED =
+            "TikTok, X/Twitter, Facebook (video publik), Pinterest, Reddit, "
+                    + "SoundCloud, dan Instagram (beta)";
+
+    public static Models.ScrapeResult scrape(String url)
+            throws Models.ScrapeException {
+        String host = hostOf(url);
+        try {
+            if (host.endsWith("tiktok.com")) return tiktok(url);
+            if (host.equals("x.com") || host.endsWith("twitter.com")) return twitterX(url);
+            if (host.endsWith("facebook.com") || host.equals("fb.watch")
+                    || host.endsWith("fb.com")) return facebook(url);
+            if (host.contains("pinterest.") || host.equals("pin.it")) return pinterest(url);
+            if (host.endsWith("reddit.com") || host.equals("redd.it")) return reddit(url);
+            if (host.endsWith("soundcloud.com")) return soundcloud(url);
+            if (host.endsWith("instagram.com")) return instagram(url);
+            if (host.endsWith("youtube.com") || host.equals("youtu.be")) {
+                throw fail("YouTube", url,
+                        "YouTube tidak didukung NataScrape (tanpa pihak ketiga "
+                                + "tidak bisa). Pakai NataDL untuk link YouTube ya.",
+                        null);
+            }
+            if (host.endsWith("spotify.com") || host.endsWith("music.apple.com")) {
+                throw fail("Spotify/Apple Music", url,
+                        "Spotify & Apple Music tidak didukung NataScrape. "
+                                + "Yang didukung: " + SUPPORTED + ".", null);
+            }
+            throw fail("Tidak dikenal", url,
+                    "Link dari " + (host.isEmpty() ? "situs itu" : host)
+                            + " belum didukung. Yang didukung: " + SUPPORTED + ".", null);
+        } catch (Models.ScrapeException e) {
+            throw e;
+        } catch (IOException e) {
+            throw fail(platformName(host), url,
+                    "Gagal menghubungi " + platformName(host)
+                            + " (" + e.getMessage() + "). Cek koneksi lalu coba lagi.",
+                    null);
+        } catch (Exception e) {
+            throw fail(platformName(host), url,
+                    "Scraper " + platformName(host) + " gagal membaca halaman ("
+                            + e.getClass().getSimpleName() + "). Platformnya mungkin "
+                            + "baru mengubah tampilan; salin log dan laporkan ya.",
+                    null);
+        }
+    }
+
+    // ------------------------------------------------------------ TikTok
+
+    private static Models.ScrapeResult tiktok(String url) throws Exception {
+        Models.ScrapeResult result = new Models.ScrapeResult("TikTok", url);
+        Http http = new Http();
+
+        // Metadata cadangan dari oEmbed resmi.
+        String oeTitle = "", oeAuthor = "", oeThumb = "";
+        try {
+            Http.Response oe = http.get("https://www.tiktok.com/oembed?url="
+                    + URLEncoder.encode(url, "UTF-8"));
+            result.addLog("oEmbed HTTP " + oe.status);
+            if (oe.ok()) {
+                JSONObject j = new JSONObject(oe.body);
+                oeTitle = j.optString("title");
+                oeAuthor = j.optString("author_name");
+                oeThumb = j.optString("thumbnail_url");
+            }
+        } catch (Exception e) {
+            result.addLog("oEmbed gagal: " + e.getMessage());
+        }
+
+        Http.Response page = http.get(url);
+        result.addLog("Halaman video HTTP " + page.status
+                + " (" + page.body.length() + " char)");
+        Matcher m = Pattern.compile(
+                "<script id=\"__UNIVERSAL_DATA_FOR_REHYDRATION__\"[^>]*>(.*?)</script>",
+                Pattern.DOTALL).matcher(page.body);
+        if (!m.find()) {
+            boolean loginWall = page.body.contains("Log in to TikTok")
+                    || page.finalUrl.contains("/login");
+            throw fail("TikTok", url, loginWall
+                    ? "TikTok meminta login untuk link ini. Coba link video publik lain."
+                    : "Data video tidak ditemukan di halaman TikTok. "
+                    + "Link mungkin privat, terhapus, atau TikTok mengubah halamannya.",
+                    result.log);
+        }
+        JSONObject data = new JSONObject(m.group(1));
+        JSONObject detail = data.optJSONObject("__DEFAULT_SCOPE__") == null
+                ? new JSONObject()
+                : data.optJSONObject("__DEFAULT_SCOPE__")
+                        .optJSONObject("webapp.video-detail");
+        if (detail == null) detail = new JSONObject();
+        result.addLog("statusCode detail: " + detail.optInt("statusCode", -1));
+        JSONObject item = detail.optJSONObject("itemInfo") == null
+                ? new JSONObject()
+                : detail.optJSONObject("itemInfo").optJSONObject("itemStruct");
+        if (item == null) item = new JSONObject();
+
+        result.title = firstNonEmpty(item.optString("desc"), oeTitle);
+        JSONObject author = item.optJSONObject("author");
+        result.author = firstNonEmpty(
+                author == null ? "" : author.optString("nickname"), oeAuthor);
+        JSONObject video = item.optJSONObject("video");
+        if (video == null) video = new JSONObject();
+        result.thumbnail = firstNonEmpty(video.optString("cover"), oeThumb);
+        long duration = video.optLong("duration", -1);
+        result.durationSec = duration > 0 ? duration : -1;
+
+        Set<String> seen = new HashSet<>();
+        // Varian bitrate yang benar-benar ada di JSON.
+        JSONArray bitrates = video.optJSONArray("bitrateInfo");
+        List<JSONObject> variants = new ArrayList<>();
+        if (bitrates != null) {
+            for (int i = 0; i < bitrates.length(); i++) {
+                JSONObject v = bitrates.optJSONObject(i);
+                if (v != null) variants.add(v);
+            }
+        }
+        Collections.sort(variants, new Comparator<JSONObject>() {
+            @Override
+            public int compare(JSONObject a, JSONObject b) {
+                return Long.compare(b.optLong("BitRate", 0), a.optLong("BitRate", 0));
+            }
+        });
+        int variantNo = 1;
+        for (JSONObject v : variants) {
+            String media = firstUrlList(v.optJSONObject("PlayAddr"));
+            if (media.isEmpty() || !seen.add(media)) continue;
+            StringBuilder label = new StringBuilder("Video MP4");
+            int height = v.optJSONObject("PlayAddr") == null ? 0
+                    : v.optJSONObject("PlayAddr").optInt("Height", 0);
+            if (height > 0) label.append(" • ").append(height).append('p');
+            long bitrate = v.optLong("BitRate", 0);
+            if (bitrate > 0) {
+                label.append(" • ").append(String.format(Locale.US, "%.1f Mbps",
+                        bitrate / 1000000.0));
+            }
+            if (height == 0 && bitrate == 0) label.append(" • varian ").append(variantNo);
+            variantNo++;
+            result.options.add(new Models.MediaOption(label.toString(), media,
+                    Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/"));
+        }
+        String playAddr = video.optString("playAddr");
+        if (!playAddr.isEmpty() && seen.add(playAddr)) {
+            result.options.add(new Models.MediaOption("Video MP4 • standar", playAddr,
+                    Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/"));
+        }
+        String downloadAddr = video.optString("downloadAddr");
+        if (!downloadAddr.isEmpty() && seen.add(downloadAddr)) {
+            result.options.add(new Models.MediaOption("Video MP4 • downloadAddr",
+                    downloadAddr, Models.Kind.VIDEO, "mp4", false,
+                    "https://www.tiktok.com/"));
+        }
+        // Slide foto.
+        JSONObject imagePost = item.optJSONObject("imagePost");
+        if (imagePost != null) {
+            JSONArray images = imagePost.optJSONArray("images");
+            if (images != null) {
+                for (int i = 0; i < images.length(); i++) {
+                    JSONObject img = images.optJSONObject(i);
+                    String media = img == null ? ""
+                            : firstUrlList(img.optJSONObject("imageURL"));
+                    if (!media.isEmpty() && seen.add(media)) {
+                        result.options.add(new Models.MediaOption(
+                                "Foto " + (i + 1), media, Models.Kind.IMAGE,
+                                extOf(media, "jpg"), false, "https://www.tiktok.com/"));
+                    }
+                }
+            }
+        }
+        JSONObject music = item.optJSONObject("music");
+        if (music != null && !music.optString("playUrl").isEmpty()
+                && seen.add(music.optString("playUrl"))) {
+            result.options.add(new Models.MediaOption("Audio MP3 • musik latar",
+                    music.optString("playUrl"), Models.Kind.AUDIO, "mp3", false,
+                    "https://www.tiktok.com/"));
+        }
+
+        if (result.options.isEmpty()) {
+            throw fail("TikTok", url,
+                    "Video tidak ditemukan (mungkin privat/terhapus, atau TikTok "
+                            + "mengubah format halamannya).", result.log);
+        }
+        result.addLog("Pilihan media: " + result.options.size());
+        return result;
+    }
+
+    // ------------------------------------------------------------ X/Twitter
+
+    private static Models.ScrapeResult twitterX(String url) throws Exception {
+        Models.ScrapeResult result = new Models.ScrapeResult("X/Twitter", url);
+        Matcher m = Pattern.compile("(?:x|twitter)\\.com/[^/]+/status/(\\d+)")
+                .matcher(url);
+        if (!m.find()) {
+            throw fail("X/Twitter", url,
+                    "Link X harus link postingan (…/status/…), bukan profil/home.",
+                    result.log);
+        }
+        String id = m.group(1);
+        Http http = new Http();
+        Http.Response r = http.get("https://cdn.syndication.twimg.com/tweet-result?id="
+                + id + "&lang=en&token=" + syndicationToken(id));
+        result.addLog("Sindikasi embed HTTP " + r.status);
+        if (!r.ok()) {
+            throw fail("X/Twitter", url,
+                    "Postingan tidak bisa dibaca (HTTP " + r.status
+                            + "). Mungkin privat, terhapus, atau dibatasi umur.",
+                    result.log);
+        }
+        JSONObject j = new JSONObject(r.body);
+        result.title = j.optString("text");
+        JSONObject user = j.optJSONObject("user");
+        if (user != null) {
+            result.author = user.optString("name")
+                    + (user.optString("screen_name").isEmpty() ? ""
+                    : " (@" + user.optString("screen_name") + ")");
+        }
+        JSONArray mediaList = j.optJSONArray("mediaDetails");
+        if (mediaList == null || mediaList.length() == 0) {
+            throw fail("X/Twitter", url,
+                    "Postingan ini tidak punya video/foto yang bisa diunduh.",
+                    result.log);
+        }
+        for (int i = 0; i < mediaList.length(); i++) {
+            JSONObject md = mediaList.optJSONObject(i);
+            if (md == null) continue;
+            String thumb = md.optString("media_url_https");
+            if (result.thumbnail.isEmpty()) result.thumbnail = thumb;
+            JSONObject videoInfo = md.optJSONObject("video_info");
+            List<JSONObject> variants = new ArrayList<>();
+            if (videoInfo != null) {
+                long millis = videoInfo.optLong("duration_millis", 0);
+                if (millis > 0 && result.durationSec < 0) {
+                    result.durationSec = millis / 1000;
+                }
+                JSONArray vs = videoInfo.optJSONArray("variants");
+                if (vs != null) {
+                    for (int k = 0; k < vs.length(); k++) {
+                        JSONObject v = vs.optJSONObject(k);
+                        if (v != null && "video/mp4".equals(v.optString("content_type"))) {
+                            variants.add(v);
+                        }
+                    }
+                }
+            }
+            Collections.sort(variants, new Comparator<JSONObject>() {
+                @Override
+                public int compare(JSONObject a, JSONObject b) {
+                    return Long.compare(b.optLong("bitrate", 0), a.optLong("bitrate", 0));
+                }
+            });
+            String prefix = mediaList.length() > 1 ? "Media " + (i + 1) + " • " : "";
+            for (JSONObject v : variants) {
+                String label = prefix + "Video MP4";
+                long bitrate = v.optLong("bitrate", 0);
+                if (bitrate > 0) {
+                    label += " • " + String.format(Locale.US, "%.1f Mbps",
+                            bitrate / 1000000.0);
+                }
+                result.options.add(new Models.MediaOption(label, v.optString("url"),
+                        Models.Kind.VIDEO, "mp4", false, "https://x.com/"));
+            }
+            if (variants.isEmpty() && !thumb.isEmpty()) {
+                String original = thumb + (thumb.contains("?") ? "&" : "?") + "name=orig";
+                result.options.add(new Models.MediaOption(prefix + "Foto ukuran asli",
+                        original, Models.Kind.IMAGE, extOf(thumb, "jpg"), false,
+                        "https://x.com/"));
+            }
+        }
+        if (result.options.isEmpty()) {
+            throw fail("X/Twitter", url,
+                    "Media postingan tidak ditemukan.", result.log);
+        }
+        result.addLog("Pilihan media: " + result.options.size());
+        return result;
+    }
+
+    /** Token sindikasi embed X: base36 dari (id/1e15)*pi, ala widget resmi. */
+    static String syndicationToken(String tweetId) {
+        double n = (Double.parseDouble(tweetId) / 1e15) * Math.PI;
+        String digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+        long intPart = (long) n;
+        double frac = n - intPart;
+        StringBuilder out = new StringBuilder();
+        if (intPart == 0) out.append('0');
+        StringBuilder reversed = new StringBuilder();
+        while (intPart > 0) {
+            reversed.append(digits.charAt((int) (intPart % 36)));
+            intPart /= 36;
+        }
+        out.append(reversed.reverse());
+        if (frac > 0) {
+            out.append('.');
+            for (int i = 0; i < 12; i++) {
+                frac *= 36;
+                int d = (int) frac;
+                out.append(digits.charAt(d));
+                frac -= d;
+                if (frac == 0) break;
+            }
+        }
+        return out.toString().replace("0", "").replace(".", "");
+    }
+
+    // ------------------------------------------------------------ Facebook
+
+    private static Models.ScrapeResult facebook(String url) throws Exception {
+        Models.ScrapeResult result = new Models.ScrapeResult("Facebook", url);
+        Http http = new Http();
+        Http.Response page = http.get(url);
+        result.addLog("Halaman video HTTP " + page.status);
+        Map<String, String> og = ogTags(page.body);
+        result.title = firstNonEmpty(og.get("og:title"), og.get("og:description"));
+        result.thumbnail = og.get("og:image") == null ? "" : og.get("og:image");
+
+        String embed = "https://www.facebook.com/plugins/video.php?href="
+                + URLEncoder.encode(url, "UTF-8") + "&show_text=false";
+        Http.Response embedPage = http.get(embed);
+        result.addLog("Embed plugin HTTP " + embedPage.status);
+        String html = embedPage.body.replace("\\/", "/");
+
+        String[][] keys = {
+                {"hd_src", "Video MP4 • HD"},
+                {"playable_url_quality_hd", "Video MP4 • HD"},
+                {"sd_src", "Video MP4 • SD"},
+                {"playable_url", "Video MP4 • SD"},
+        };
+        Set<String> seen = new HashSet<>();
+        for (String[] pair : keys) {
+            Matcher m = Pattern.compile("\"" + pair[0] + "\"\\s*:\\s*\"([^\"]+)\"")
+                    .matcher(html);
+            boolean found = m.find();
+            result.addLog(pair[0] + ": " + (found ? "ada" : "tidak ada"));
+            if (!found) continue;
+            String media = unescape(m.group(1));
+            if (seen.add(media)) {
+                result.options.add(new Models.MediaOption(pair[1], media,
+                        Models.Kind.VIDEO, "mp4", false, "https://www.facebook.com/"));
+            }
+        }
+        if (result.options.isEmpty()) {
+            throw fail("Facebook", url,
+                    "Video tidak ditemukan. NataScrape hanya bisa video Facebook "
+                            + "publik; reels/story/konten privat biasanya butuh login.",
+                    result.log);
+        }
+        return result;
+    }
+
+    // ------------------------------------------------------------ Pinterest
+
+    private static Models.ScrapeResult pinterest(String url) throws Exception {
+        Models.ScrapeResult result = new Models.ScrapeResult("Pinterest", url);
+        Http http = new Http();
+        Http.Response page = http.get(url);
+        result.addLog("Halaman pin HTTP " + page.status);
+        Map<String, String> og = ogTags(page.body);
+        result.title = firstNonEmpty(og.get("og:title"), og.get("og:description"));
+        String ogImage = og.get("og:image") == null ? "" : og.get("og:image");
+        result.thumbnail = ogImage;
+
+        String ogVideo = firstNonEmpty(og.get("og:video"), og.get("og:video:url"));
+        Set<String> seen = new HashSet<>();
+        if (!ogVideo.isEmpty() && seen.add(ogVideo)) {
+            result.options.add(new Models.MediaOption("Video MP4", ogVideo,
+                    Models.Kind.VIDEO, "mp4", false, "https://www.pinterest.com/"));
+        }
+        Matcher vm = Pattern.compile("https://v\\.pinimg\\.com/[^\"'\\\\ ]+\\.mp4")
+                .matcher(page.body);
+        while (vm.find()) {
+            String media = vm.group();
+            if (seen.add(media)) {
+                result.options.add(new Models.MediaOption("Video MP4", media,
+                        Models.Kind.VIDEO, "mp4", false, "https://www.pinterest.com/"));
+            }
+        }
+        if (!result.options.isEmpty()) return result;
+
+        // Foto: varian pinimg dengan nama file yang sama, urut terbesar.
+        String fileName = ogImage.contains("/")
+                ? ogImage.substring(ogImage.lastIndexOf('/') + 1) : "";
+        List<String[]> variants = new ArrayList<>(); // [lebar, url]
+        Matcher im = Pattern.compile("https://i\\.pinimg\\.com/[^\"'\\\\ ]+")
+                .matcher(page.body);
+        Set<String> seenUrls = new HashSet<>();
+        while (im.find()) {
+            String candidate = im.group();
+            if (!seenUrls.add(candidate)) continue;
+            if (!fileName.isEmpty() && !candidate.endsWith("/" + fileName)) continue;
+            Matcher wm = Pattern.compile("pinimg\\.com/(\\d+)x").matcher(candidate);
+            int width = wm.find() ? Integer.parseInt(wm.group(1)) : 0;
+            variants.add(new String[]{String.valueOf(width), candidate});
+        }
+        Collections.sort(variants, new Comparator<String[]>() {
+            @Override
+            public int compare(String[] a, String[] b) {
+                return Integer.compare(Integer.parseInt(b[0]), Integer.parseInt(a[0]));
+            }
+        });
+        // /originals/ hanya ditawarkan kalau terbukti hidup (sering 403).
+        if (!ogImage.isEmpty()) {
+            String originals = ogImage.replaceFirst("pinimg\\.com/\\d+x/",
+                    "pinimg.com/originals/");
+            if (!originals.equals(ogImage)) {
+                int status = http.headStatus(originals, "https://www.pinterest.com/");
+                result.addLog("Cek /originals/ HTTP " + status);
+                if (status == 200 || status == 206) {
+                    result.options.add(new Models.MediaOption("Foto • original",
+                            originals, Models.Kind.IMAGE, extOf(originals, "jpg"),
+                            false, "https://www.pinterest.com/"));
+                }
+            }
+        }
+        for (String[] variant : variants) {
+            int width = Integer.parseInt(variant[0]);
+            String label = width > 0 ? "Foto • " + width + "x" : "Foto";
+            if (seen.add(variant[1])) {
+                result.options.add(new Models.MediaOption(label, variant[1],
+                        Models.Kind.IMAGE, extOf(variant[1], "jpg"), false,
+                        "https://www.pinterest.com/"));
+            }
+        }
+        if (result.options.isEmpty() && !ogImage.isEmpty()) {
+            result.options.add(new Models.MediaOption("Foto", ogImage,
+                    Models.Kind.IMAGE, extOf(ogImage, "jpg"), false,
+                    "https://www.pinterest.com/"));
+        }
+        if (result.options.isEmpty()) {
+            throw fail("Pinterest", url,
+                    "Media pin tidak ditemukan di halaman.", result.log);
+        }
+        result.addLog("Pilihan media: " + result.options.size());
+        return result;
+    }
+
+    // ------------------------------------------------------------ Reddit
+
+    private static Models.ScrapeResult reddit(String url) throws Exception {
+        Models.ScrapeResult result = new Models.ScrapeResult("Reddit", url);
+        Http http = new Http();
+        Matcher m = Pattern.compile("comments/([a-z0-9]+)(?:/([^/?#]+))?")
+                .matcher(url);
+        String postId = m.find() ? m.group(1) : null;
+        String slugTitle = m.group(2) == null ? "" : m.group(2).replace('_', ' ');
+        result.title = slugTitle;
+
+        // 1) JSON publik (di HP sering lolos, di datacenter sering 403).
+        if (postId != null) {
+            try {
+                Http.Response json = http.get(
+                        "https://www.reddit.com/comments/" + postId + ".json");
+                result.addLog("JSON publik HTTP " + json.status);
+                if (json.ok()) {
+                    JSONArray root = new JSONArray(json.body);
+                    JSONObject post = root.getJSONObject(0).getJSONObject("data")
+                            .getJSONArray("children").getJSONObject(0)
+                            .getJSONObject("data");
+                    if (fillRedditPost(http, result, post)) return result;
+                }
+            } catch (Exception e) {
+                result.addLog("JSON publik gagal: " + e.getMessage());
+            }
+        }
+
+        // 2) Embed -> ID v.redd.it / gambar i.redd.it.
+        String embed = url.replaceFirst("^(https?://)(www\\.|old\\.)?reddit\\.com",
+                "$1embed.reddit.com");
+        Http.Response embedPage = http.get(embed);
+        result.addLog("Embed HTTP " + embedPage.status);
+        String html = embedPage.body.replace("\\/", "/");
+        Map<String, String> og = ogTags(html);
+        if (result.title.isEmpty()) {
+            result.title = firstNonEmpty(og.get("og:title"), og.get("og:description"));
+        }
+        if (result.thumbnail.isEmpty() && og.get("og:image") != null) {
+            result.thumbnail = og.get("og:image");
+        }
+        Matcher vm = Pattern.compile("https://v\\.redd\\.it/([a-z0-9]+)").matcher(html);
+        if (vm.find()) {
+            String vid = vm.group(1);
+            result.addLog("ID v.redd.it ditemukan");
+            addRedditHlsOptions(http, result,
+                    "https://v.redd.it/" + vid + "/HLSPlaylist.m3u8");
+            if (!result.options.isEmpty()) return result;
+        }
+        Matcher im = Pattern.compile("https://i\\.redd\\.it/[^\"'\\\\ ]+").matcher(html);
+        Set<String> seen = new HashSet<>();
+        int photoNo = 1;
+        while (im.find()) {
+            String media = im.group();
+            if (seen.add(media)) {
+                result.options.add(new Models.MediaOption("Foto " + photoNo++, media,
+                        Models.Kind.IMAGE, extOf(media, "jpg"), false,
+                        "https://www.reddit.com/"));
+            }
+        }
+        if (!result.options.isEmpty()) return result;
+        throw fail("Reddit", url,
+                "Media postingan tidak ditemukan. Mungkin postingan teks/link, "
+                        + "privat, atau Reddit memblokir permintaan ini.", result.log);
+    }
+
+    private static boolean fillRedditPost(Http http, Models.ScrapeResult result,
+                                          JSONObject post) throws Exception {
+        result.title = firstNonEmpty(post.optString("title"), result.title);
+        result.author = post.optString("author");
+        String thumb = post.optString("thumbnail");
+        if (thumb.startsWith("http")) result.thumbnail = thumb;
+
+        JSONObject media = post.optJSONObject("media");
+        JSONObject rv = media == null ? null : media.optJSONObject("reddit_video");
+        if (rv == null) {
+            JSONObject secure = post.optJSONObject("secure_media");
+            rv = secure == null ? null : secure.optJSONObject("reddit_video");
+        }
+        if (rv != null) {
+            long duration = rv.optLong("duration", -1);
+            if (duration > 0) result.durationSec = duration;
+            String hls = rv.optString("hls_url");
+            if (!hls.isEmpty()) {
+                addRedditHlsOptions(http, result, hls);
+            }
+            String fallback = rv.optString("fallback_url");
+            if (!fallback.isEmpty()) {
+                result.options.add(new Models.MediaOption(
+                        "Video MP4 • DASH (mungkin tanpa suara)", fallback,
+                        Models.Kind.VIDEO, "mp4", false, "https://www.reddit.com/"));
+            }
+            if (!result.options.isEmpty()) return true;
+        }
+        // Crosspost: media ada di postingan asal.
+        JSONArray crossposts = post.optJSONArray("crosspost_parent_list");
+        if (crossposts != null && crossposts.length() > 0) {
+            JSONObject parent = crossposts.optJSONObject(0);
+            if (parent != null && fillRedditPost(http, result, parent)) return true;
+        }
+        // Galeri foto.
+        JSONObject metadata = post.optJSONObject("media_metadata");
+        if (metadata != null) {
+            JSONArray order = null;
+            JSONObject gallery = post.optJSONObject("gallery_data");
+            if (gallery != null) order = gallery.optJSONArray("items");
+            List<String> ids = new ArrayList<>();
+            if (order != null) {
+                for (int i = 0; i < order.length(); i++) {
+                    JSONObject item = order.optJSONObject(i);
+                    if (item != null) ids.add(item.optString("media_id"));
+                }
+            } else {
+                java.util.Iterator<String> keys = metadata.keys();
+                while (keys.hasNext()) ids.add(keys.next());
+            }
+            int photoNo = 1;
+            for (String id : ids) {
+                JSONObject entry = metadata.optJSONObject(id);
+                JSONObject source = entry == null ? null : entry.optJSONObject("s");
+                String imageUrl = source == null ? "" : unescape(source.optString("u"));
+                if (!imageUrl.isEmpty()) {
+                    result.options.add(new Models.MediaOption("Foto " + photoNo++,
+                            imageUrl, Models.Kind.IMAGE, extOf(imageUrl, "jpg"), false,
+                            "https://www.reddit.com/"));
+                }
+            }
+            if (!result.options.isEmpty()) return true;
+        }
+        String dest = post.optString("url_overridden_by_dest");
+        if (dest.contains("i.redd.it")) {
+            result.options.add(new Models.MediaOption("Foto", dest,
+                    Models.Kind.IMAGE, extOf(dest, "jpg"), false,
+                    "https://www.reddit.com/"));
+            return true;
+        }
+        if (dest.contains("v.redd.it")) {
+            addRedditHlsOptions(http, result, dest + "/HLSPlaylist.m3u8");
+            return !result.options.isEmpty();
+        }
+        return false;
+    }
+
+    /** Ambil playlist master HLS Reddit, tawarkan tiap varian resolusi. */
+    private static void addRedditHlsOptions(Http http, Models.ScrapeResult result,
+                                            String masterUrl) {
+        try {
+            Http.Response playlist = http.get(masterUrl, Http.UA_DESKTOP,
+                    "https://www.reddit.com/");
+            result.addLog("Playlist HLS HTTP " + playlist.status);
+            if (!playlist.ok()) return;
+            List<String[]> variants = Hls.parseMasterVariants(playlist.body, masterUrl);
+            for (String[] variant : variants) {
+                // variant: [bandwidth, resolution, url]
+                String label = "Video HLS";
+                if (!variant[1].isEmpty()) label += " • " + variant[1];
+                long bandwidth = parseLong(variant[0]);
+                if (bandwidth > 0) {
+                    label += " • " + String.format(Locale.US, "%.1f Mbps",
+                            bandwidth / 1000000.0);
+                }
+                result.options.add(new Models.MediaOption(label, variant[2],
+                        Models.Kind.VIDEO, "ts", true, "https://www.reddit.com/"));
+            }
+            if (variants.isEmpty() && playlist.body.contains("#EXTINF")) {
+                result.options.add(new Models.MediaOption("Video HLS", masterUrl,
+                        Models.Kind.VIDEO, "ts", true, "https://www.reddit.com/"));
+            }
+        } catch (Exception e) {
+            result.addLog("Playlist HLS gagal: " + e.getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------ SoundCloud
+
+    private static Models.ScrapeResult soundcloud(String url) throws Exception {
+        Models.ScrapeResult result = new Models.ScrapeResult("SoundCloud", url);
+        Http http = new Http();
+        String clientId = findSoundCloudClientId(http, result);
+        if (clientId == null) {
+            throw fail("SoundCloud", url,
+                    "Gagal mengambil client_id publik SoundCloud. "
+                            + "Situsnya mungkin berubah; coba lagi nanti.", result.log);
+        }
+        Http.Response resolve = http.get("https://api-v2.soundcloud.com/resolve?url="
+                + URLEncoder.encode(url, "UTF-8") + "&client_id=" + clientId);
+        result.addLog("Resolve HTTP " + resolve.status);
+        if (!resolve.ok()) {
+            throw fail("SoundCloud", url,
+                    "Track tidak bisa dibaca (HTTP " + resolve.status
+                            + "). Mungkin privat, terhapus, atau dibatasi wilayah.",
+                    result.log);
+        }
+        JSONObject track = new JSONObject(resolve.body);
+        String kind = track.optString("kind");
+        result.addLog("kind: " + kind);
+        if ("playlist".equals(kind)) {
+            throw fail("SoundCloud", url,
+                    "Link playlist belum didukung di v1. Tempel link track-nya "
+                            + "satu per satu ya.", result.log);
+        }
+        result.title = track.optString("title");
+        JSONObject user = track.optJSONObject("user");
+        if (user != null) result.author = user.optString("username");
+        String artwork = track.optString("artwork_url");
+        result.thumbnail = artwork.replace("-large", "-t500x500");
+        long durationMs = track.optLong("duration", 0);
+        if (durationMs > 0) result.durationSec = durationMs / 1000;
+        if ("SNIP".equals(track.optString("policy"))) {
+            result.note = "Track ini kemungkinan hanya preview (Go+).";
+        }
+
+        JSONObject media = track.optJSONObject("media");
+        JSONArray transcodings = media == null ? null
+                : media.optJSONArray("transcodings");
+        if (transcodings == null || transcodings.length() == 0) {
+            throw fail("SoundCloud", url,
+                    "Track ini tidak punya stream yang bisa diunduh "
+                            + "(mungkin Go+/preview).", result.log);
+        }
+        // Progressive (file langsung) dulu, lalu HLS.
+        List<JSONObject> ordered = new ArrayList<>();
+        for (String proto : new String[]{"progressive", "hls"}) {
+            for (int i = 0; i < transcodings.length(); i++) {
+                JSONObject t = transcodings.optJSONObject(i);
+                if (t == null) continue;
+                JSONObject format = t.optJSONObject("format");
+                if (format != null && proto.equals(format.optString("protocol"))) {
+                    ordered.add(t);
+                }
+            }
+        }
+        for (JSONObject t : ordered) {
+            JSONObject format = t.optJSONObject("format");
+            String protocol = format == null ? "" : format.optString("protocol");
+            String mime = format == null ? "" : format.optString("mime_type");
+            String preset = t.optString("preset");
+            try {
+                Http.Response stream = http.get(t.optString("url")
+                        + "?client_id=" + clientId);
+                result.addLog("Stream " + protocol + " HTTP " + stream.status);
+                if (!stream.ok()) continue;
+                String streamUrl = new JSONObject(stream.body).optString("url");
+                if (streamUrl.isEmpty()) continue;
+                boolean hls = "hls".equals(protocol);
+                String ext = extForAudioMime(mime);
+                String label = "Audio " + ext.toUpperCase(Locale.US)
+                        + (hls ? " • HLS" : " • file langsung");
+                if (!preset.isEmpty()) label += " • " + preset;
+                result.options.add(new Models.MediaOption(label, streamUrl,
+                        Models.Kind.AUDIO, ext, hls, "https://soundcloud.com/"));
+            } catch (Exception e) {
+                result.addLog("Stream " + protocol + " gagal: " + e.getMessage());
+            }
+        }
+        if (result.options.isEmpty()) {
+            throw fail("SoundCloud", url,
+                    "Stream track tidak bisa diambil (mungkin dibatasi wilayah/Go+).",
+                    result.log);
+        }
+        return result;
+    }
+
+    private static String findSoundCloudClientId(Http http, Models.ScrapeResult result)
+            throws IOException {
+        Http.Response home = http.get("https://soundcloud.com/");
+        result.addLog("Halaman SoundCloud HTTP " + home.status);
+        List<String> scripts = new ArrayList<>();
+        Matcher m = Pattern.compile("src=\"(https://a-v2\\.sndcdn\\.com/assets/[^\"]+\\.js)\"")
+                .matcher(home.body);
+        while (m.find()) scripts.add(m.group(1));
+        result.addLog("Bundle JS ditemukan: " + scripts.size());
+        int from = Math.max(0, scripts.size() - 8);
+        for (int i = scripts.size() - 1; i >= from; i--) {
+            try {
+                Http.Response js = http.get(scripts.get(i));
+                Matcher cm = Pattern.compile("client_id\\s*[:=]\\s*\"([A-Za-z0-9]{20,})\"")
+                        .matcher(js.body);
+                if (cm.find()) {
+                    result.addLog("client_id dinamis ditemukan");
+                    return cm.group(1);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------ Instagram (beta)
+
+    private static Models.ScrapeResult instagram(String url) throws Exception {
+        Models.ScrapeResult result = new Models.ScrapeResult("Instagram (beta)", url);
+        Http http = new Http();
+        Matcher codeMatcher = Pattern.compile(
+                "instagram\\.com/(?:p|reel|reels|tv)/([\\w-]+)").matcher(url);
+        String code = codeMatcher.find() ? codeMatcher.group(1) : null;
+
+        Http.Response page = http.get(url);
+        result.addLog("Halaman post HTTP " + page.status);
+        boolean loginWall = page.finalUrl.contains("/accounts/login")
+                || (!page.body.contains("scontent")
+                && !page.body.contains("video_url")
+                && page.body.toLowerCase(Locale.US).contains("login"));
+        result.addLog("Login wall: " + loginWall);
+        Map<String, String> og = ogTags(page.body);
+        result.title = firstNonEmpty(og.get("og:title"), og.get("og:description"));
+        result.thumbnail = og.get("og:image") == null ? "" : og.get("og:image");
+        String ogVideo = firstNonEmpty(og.get("og:video"), og.get("og:video:url"));
+        Set<String> seen = new HashSet<>();
+        if (!ogVideo.isEmpty() && seen.add(ogVideo)) {
+            result.options.add(new Models.MediaOption("Video MP4", ogVideo,
+                    Models.Kind.VIDEO, "mp4", false, "https://www.instagram.com/"));
+        }
+
+        if (code != null && result.options.isEmpty()) {
+            Http.Response embed = http.get(
+                    "https://www.instagram.com/p/" + code + "/embed/captioned/");
+            result.addLog("Embed HTTP " + embed.status);
+            String html = embed.body.replace("\\/", "/").replace("&quot;", "\"");
+            Matcher vm = Pattern.compile("\"video_url\"\\s*:\\s*\"([^\"]+)\"").matcher(html);
+            while (vm.find()) {
+                String media = unescape(vm.group(1));
+                if (seen.add(media)) {
+                    result.options.add(new Models.MediaOption("Video MP4", media,
+                            Models.Kind.VIDEO, "mp4", false,
+                            "https://www.instagram.com/"));
+                }
+            }
+            if (result.options.isEmpty()) {
+                Matcher dm = Pattern.compile("\"display_url\"\\s*:\\s*\"([^\"]+)\"")
+                        .matcher(html);
+                int photoNo = 1;
+                while (dm.find()) {
+                    String media = unescape(dm.group(1));
+                    if (seen.add(media)) {
+                        if (result.thumbnail.isEmpty()) result.thumbnail = media;
+                        result.options.add(new Models.MediaOption("Foto " + photoNo++,
+                                media, Models.Kind.IMAGE, extOf(media, "jpg"), false,
+                                "https://www.instagram.com/"));
+                    }
+                }
+            }
+        }
+        if (result.options.isEmpty()) {
+            throw fail("Instagram (beta)", url, loginWall
+                    ? "Instagram meminta login untuk link ini (beta: sering kena "
+                    + "login wall). Coba postingan publik lain, atau pakai NataDL."
+                    : "Media Instagram tidak ditemukan di halaman embed (beta).",
+                    result.log);
+        }
+        result.note = "Instagram masih beta: kadang kena login wall.";
+        return result;
+    }
+
+    // ------------------------------------------------------------ helper
+
+    static Map<String, String> ogTags(String html) {
+        Map<String, String> tags = new LinkedHashMap<>();
+        Pattern[] patterns = {
+                Pattern.compile("<meta[^>]+(?:property|name)=[\"']"
+                        + "(og:[^\"']+|twitter:[^\"']+)[\"'][^>]+content=[\"']([^\"']*)[\"']",
+                        Pattern.CASE_INSENSITIVE),
+                Pattern.compile("<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+"
+                        + "(?:property|name)=[\"'](og:[^\"']+|twitter:[^\"']+)[\"']",
+                        Pattern.CASE_INSENSITIVE),
+        };
+        for (int p = 0; p < patterns.length; p++) {
+            Matcher m = patterns[p].matcher(html);
+            while (m.find()) {
+                String key = (p == 0 ? m.group(1) : m.group(2)).toLowerCase(Locale.US);
+                String value = unescapeHtml(p == 0 ? m.group(2) : m.group(1));
+                if (!tags.containsKey(key)) tags.put(key, value);
+            }
+        }
+        return tags;
+    }
+
+    /** Unescape string JSON/HTML seadanya: \\/, \\uXXXX, &amp; dll. */
+    static String unescape(String s) {
+        if (s == null) return "";
+        String out = s.replace("\\/", "/");
+        Matcher m = Pattern.compile("\\\\u([0-9a-fA-F]{4})").matcher(out);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            char c = (char) Integer.parseInt(m.group(1), 16);
+            m.appendReplacement(sb, Matcher.quoteReplacement(String.valueOf(c)));
+        }
+        m.appendTail(sb);
+        return unescapeHtml(sb.toString());
+    }
+
+    static String unescapeHtml(String s) {
+        if (s == null) return "";
+        return s.replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">");
+    }
+
+    private static String firstUrlList(JSONObject holder) {
+        if (holder == null) return "";
+        JSONArray list = holder.optJSONArray("UrlList");
+        if (list == null) list = holder.optJSONArray("urlList");
+        if (list == null || list.length() == 0) return "";
+        return list.optString(0);
+    }
+
+    private static String firstNonEmpty(String... values) {
+        for (String v : values) {
+            if (v != null && !v.trim().isEmpty()) return v.trim();
+        }
+        return "";
+    }
+
+    static String extOf(String url, String fallback) {
+        try {
+            String path = new java.net.URL(url).getPath().toLowerCase(Locale.US);
+            int dot = path.lastIndexOf('.');
+            if (dot > 0) {
+                String ext = path.substring(dot + 1);
+                if (ext.matches("[a-z0-9]{2,5}")) return ext;
+            }
+        } catch (Exception ignored) {
+        }
+        return fallback;
+    }
+
+    private static String extForAudioMime(String mime) {
+        if (mime == null) return "mp3";
+        String m = mime.toLowerCase(Locale.US);
+        if (m.contains("mpeg")) return "mp3";
+        if (m.contains("mp4")) return "m4a";
+        if (m.contains("ogg") || m.contains("opus")) return "ogg";
+        if (m.contains("aac")) return "aac";
+        return "mp3";
+    }
+
+    private static long parseLong(String s) {
+        try {
+            return Long.parseLong(s.trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static String hostOf(String url) {
+        try {
+            String host = new java.net.URL(url).getHost();
+            return host == null ? "" : host.toLowerCase(Locale.US);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static String platformName(String host) {
+        if (host.endsWith("tiktok.com")) return "TikTok";
+        if (host.equals("x.com") || host.endsWith("twitter.com")) return "X/Twitter";
+        if (host.endsWith("facebook.com") || host.equals("fb.watch")) return "Facebook";
+        if (host.contains("pinterest.") || host.equals("pin.it")) return "Pinterest";
+        if (host.endsWith("reddit.com") || host.equals("redd.it")) return "Reddit";
+        if (host.endsWith("soundcloud.com")) return "SoundCloud";
+        if (host.endsWith("instagram.com")) return "Instagram (beta)";
+        return "platform itu";
+    }
+
+    private static Models.ScrapeException fail(String platform, String url,
+                                               String message, List<String> log) {
+        return new Models.ScrapeException(platform, url, message, log);
+    }
+}

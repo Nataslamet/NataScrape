@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.nata.scraper'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.nata.scraper'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        // Murni Java tanpa native lib: APK universal, tidak dibatasi ABI.
+    }
+
+    // Signing release hanya aktif kalau env KEYSTORE_PASSWORD diisi dan
+    // file keystore ada. Keystore + password tidak pernah masuk repo.
+    signingConfigs {
+        release {
+            def ks = file('../natascrape-release.keystore')
+            if (ks.exists() && System.getenv('KEYSTORE_PASSWORD')) {
+                storeFile ks
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS') ?: 'natascrape'
+                keyPassword System.getenv('KEY_PASSWORD') ?: System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+// Tanpa dependensi eksternal: hanya framework Android + org.json bawaan.
+dependencies {
+}

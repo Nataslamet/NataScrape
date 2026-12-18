@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikon orisinal NataScrape: kaca pembesar (scraping) + panah download. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#8B7CFF"
+        android:pathData="M46,14a32,32 0,1 0,0 64a32,32 0,1 0,0 -64" />
+    <path
+        android:fillColor="#0F1115"
+        android:pathData="M46,24a22,22 0,1 0,0 44a22,22 0,1 0,0 -44" />
+    <path
+        android:fillColor="#F2F4F8"
+        android:pathData="M42,32h8v14.2l6,-6 5,5L46,60.2 31,45.2l5,-5 6,6z" />
+    <path
+        android:strokeColor="#8B7CFF"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:pathData="M68,68 L90,90" />
+</vector>
