@@ -164,6 +164,36 @@ public final class Http {
         return new Response(status, text, url, type);
     }
 
+    /**
+     * POST form urlencoded ala AJAX situs (FastDL/InDown): UA mobile,
+     * X-Requested-With, Origin + Referer halaman form-nya. Cookie jar
+     * sesi yang sama ikut terbawa.
+     */
+    public Response postForm(String url, String formBody, String referer,
+                             String origin) throws IOException {
+        HttpURLConnection conn = open(url, UA_MOBILE, referer, false);
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Accept", "application/json, text/javascript, */*; q=0.01");
+        conn.setRequestProperty("Content-Type",
+                "application/x-www-form-urlencoded; charset=UTF-8");
+        conn.setRequestProperty("X-Requested-With", "XMLHttpRequest");
+        if (origin != null && !origin.isEmpty()) {
+            conn.setRequestProperty("Origin", origin);
+        }
+        byte[] body = formBody.getBytes(StandardCharsets.UTF_8);
+        conn.setFixedLengthStreamingMode(body.length);
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write(body);
+        }
+        int status = conn.getResponseCode();
+        storeCookies(conn);
+        String text = readText(conn, status);
+        String type = conn.getContentType();
+        conn.disconnect();
+        return new Response(status, text, url, type);
+    }
+
     /** Buka koneksi GET untuk streaming download; pemanggil yang menutup. */
     public HttpURLConnection openStream(String url, String referer) throws IOException {
         return openStream(url, referer, null, null, null);

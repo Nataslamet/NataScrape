@@ -24,12 +24,16 @@ import java.util.regex.Pattern;
  * URL media dicek range 200/206):
  * - TikTok: TikWM -> FreeAPI (sumbernya sendiri TikWM) -> Cobalt publik
  *   (co.otomir23.me). SaveReelsFast TikTok tidak dipakai (media 403).
- * - Instagram: Cobalt publik (reel contoh DhDZ4JSzXCV range 206;
- *   halaman/embed IG shell kosong, FreeAPI 500, vxinstagram 404).
+ * - Instagram: FastDL (fastdl.to) -> InDown (indown.net) -> Cobalt
+ *   publik. FastDL/InDown adalah dua server yang dipakai Mori;
+ *   endpoint form AJAX mereka (POST /api/ajaxSearch dengan token
+ *   k_exp/k_token dari halaman form) terbukti dari VM 18 Des 2026
+ *   untuk reel DhDZ4JSzXCV + Dd1GJ6QybLi (media range 206 video/mp4).
+ *   Halaman/embed IG langsung shell kosong, FreeAPI 500.
  * - Facebook: SaveReelsFast -> Cobalt publik.
  * - X: FxTwitter -> Cobalt publik.
  * Tidak terbukti, tidak diimplementasi: TiklyDown, Douyin.wtf,
- * TikMate, LoveTik, SSSTik/SnapTik, SnapInsta/SaveIG/InDown/FastDL,
+ * TikMate, LoveTik, SSSTik/SnapTik, SnapInsta/SaveIG,
  * cobaltapi.cjs.nz, vx/ddinstagram.
  * Privasi: link + IP HP terkirim ke server layanan itu; saklar di
  * layar utama bisa mematikan; hasil dilabeli layanan yang dipakai.
@@ -82,7 +86,21 @@ public final class ThirdParty {
             final String url, Models.ScrapeException directError)
             throws Models.ScrapeException {
         final Chain chain = new Chain("Instagram (beta)", url, directError);
-        Models.ScrapeResult r = chain.tryService("Cobalt publik",
+        Models.ScrapeResult r = chain.tryService("FastDL", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return instagramViaKsearch("fastdl.to", "FastDL", url,
+                        chain.result);
+            }
+        });
+        if (r != null) return r;
+        r = chain.tryService("InDown", new Service() {
+            @Override public Models.ScrapeResult run() throws Exception {
+                return instagramViaKsearch("indown.net", "InDown", url,
+                        chain.result);
+            }
+        });
+        if (r != null) return r;
+        r = chain.tryService("Cobalt publik",
                 new Service() {
                     @Override public Models.ScrapeResult run() throws Exception {
                         return viaCobalt(url, chain.result);
@@ -276,6 +294,112 @@ public final class ThirdParty {
                 "Audio MP3 • musik latar (dari FreeAPI)",
                 Models.Kind.AUDIO, "mp3", "https://www.tiktok.com/");
         return result;
+    }
+
+    /**
+     * FastDL (fastdl.to) / InDown (indown.net): dua server IG yang
+     * dipakai Mori. Alurnya meniru form publik situsnya sendiri:
+     * GET halaman form untuk mengambil k_url_search/k_exp/k_token,
+     * lalu POST form AJAX (k_exp, k_token, q, t, lang, v, html).
+     * Respons JSON berisi potongan HTML download-box dengan tautan
+     * "Download Video"/"Download Image" ke CDN mereka. Terbukti dari
+     * VM 18 Des 2026 untuk dua reel contoh (range 206 video/mp4).
+     */
+    private static Models.ScrapeResult instagramViaKsearch(
+            String host, String label, String url,
+            Models.ScrapeResult result) throws Exception {
+        Http http = new Http();
+        String home = "https://" + host + "/en";
+        Http.Response page = http.get(home, Http.UA_MOBILE, null);
+        result.addLog(label + " halaman form HTTP " + page.status);
+        String searchUrl = formVar(page.body, "k_url_search");
+        String exp = formVar(page.body, "k_exp");
+        String token = formVar(page.body, "k_token");
+        String lang = formVar(page.body, "k_lang");
+        if (searchUrl.isEmpty() || token.isEmpty()) {
+            throw new IllegalStateException(label
+                    + ": token form tidak ditemukan di halaman (HTTP "
+                    + page.status + ", " + page.body.length() + " char)");
+        }
+        String form = "k_exp=" + URLEncoder.encode(exp, "UTF-8")
+                + "&k_token=" + URLEncoder.encode(token, "UTF-8")
+                + "&q=" + URLEncoder.encode(url, "UTF-8")
+                + "&t=&lang=" + URLEncoder.encode(
+                        lang.isEmpty() ? "en" : lang, "UTF-8")
+                + "&v=v2&html=";
+        Http.Response resp = http.postForm(searchUrl, form, home,
+                "https://" + host);
+        result.addLog(label + " ajaxSearch HTTP " + resp.status
+                + " (" + resp.body.length() + " char)");
+        JSONObject json;
+        try {
+            json = new JSONObject(resp.body);
+        } catch (Exception e) {
+            throw new IllegalStateException(label + " HTTP " + resp.status
+                    + " respons bukan JSON: " + snippet(resp.body));
+        }
+        String status = json.optString("status");
+        String data = json.optString("data");
+        if (!"ok".equals(status) || data.isEmpty()) {
+            throw new IllegalStateException(label + " status " + status
+                    + ": " + snippet(data.isEmpty() ? resp.body : data));
+        }
+        Matcher thumb = Pattern.compile(
+                "<img[^>]+src=\"([^\"]+)\"").matcher(data);
+        if (thumb.find()) result.thumbnail = unescapeHtml(thumb.group(1));
+        Set<String> seen = new HashSet<>();
+        Matcher links = Pattern.compile(
+                "<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>",
+                Pattern.DOTALL).matcher(data);
+        int videoNo = 0, imageNo = 0;
+        while (links.find()) {
+            String href = unescapeHtml(links.group(1));
+            String text = links.group(2).replaceAll("<[^>]+>", " ")
+                    .replaceAll("\\s+", " ").trim()
+                    .toLowerCase(Locale.US);
+            if (!href.startsWith("http") || !seen.add(href)) continue;
+            if (text.contains("video")) {
+                videoNo++;
+                result.options.add(new Models.MediaOption(
+                        "Video MP4" + (videoNo > 1 ? " " + videoNo : "")
+                                + " (dari " + label + ")",
+                        href, Models.Kind.VIDEO, "mp4", false, home));
+            } else if (text.contains("image") || text.contains("photo")
+                    || text.contains("thumbnail")) {
+                imageNo++;
+                result.options.add(new Models.MediaOption(
+                        (text.contains("thumbnail") ? "Thumbnail"
+                                : "Foto " + imageNo)
+                                + " (dari " + label + ")",
+                        href, Models.Kind.IMAGE, "jpg", false, home));
+            }
+        }
+        if (result.options.isEmpty()) {
+            throw new IllegalStateException(label
+                    + ": respons ok tapi tanpa tautan media: "
+                    + snippet(data));
+        }
+        result.note = "Hasil via server pihak ketiga (" + label + " "
+                + host + ") \u2014 link dikirim ke server mereka.";
+        return result;
+    }
+
+    private static String formVar(String html, String name) {
+        Matcher m = Pattern.compile(name + "=\"([^\"]*)\"").matcher(html);
+        return m.find() ? m.group(1) : "";
+    }
+
+    private static String unescapeHtml(String text) {
+        return text.replace("&amp;", "&").replace("&#38;", "&")
+                .replace("&quot;", "\"").replace("&#039;", "'");
+    }
+
+    /** Potongan pesan error untuk log: tanpa URL, maks 160 char. */
+    private static String snippet(String text) {
+        String clean = text.replaceAll("<[^>]+>", " ")
+                .replaceAll("https?://\\S+", "<url>")
+                .replaceAll("\\s+", " ").trim();
+        return clean.length() > 160 ? clean.substring(0, 160) + "..." : clean;
     }
 
     private static Models.ScrapeResult viaCobalt(

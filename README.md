@@ -5,7 +5,8 @@ aplikasi membaca halaman platform-nya, mencari alamat file media aslinya,
 lalu mengunduhnya ke galeri/pemutar musik. Tanpa iklan, tanpa login,
 tanpa tracking. Scraping langsung selalu dicoba dulu; kalau gagal ada
 **rantai cadangan via server pihak ketiga** kayak Mori (TikTok:
-TikWM → FreeAPI → Cobalt publik; Instagram: Cobalt publik; Facebook:
+TikWM → FreeAPI → Cobalt publik; Instagram: FastDL → InDown →
+Cobalt publik; Facebook:
 SaveReelsFast → Cobalt; X: FxTwitter → Cobalt) — itu pilihan pemilik
 aplikasi, dan bisa dimatikan lewat saklar di layar utama (lihat
 bagian Privasi).
@@ -14,7 +15,7 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.1.2 (versionCode 6)
+- Package: `com.nata.scraper`, versi 1.1.3 (versionCode 7)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±53 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -33,7 +34,7 @@ Berdasarkan uji scraping langsung tanpa login/API key/pihak ketiga
 | Pinterest | og tags + varian pinimg | Foto sampai varian terbesar yang ada (1200x); `/originals/` hanya kalau terbukti hidup |
 | Reddit | JSON publik / embed → v.redd.it | Video HLS per resolusi, foto & galeri |
 | SoundCloud | api-v2 + client_id dinamis | Progressive/HLS; track Go+ mungkin hanya preview; playlist belum didukung |
-| Instagram | Embed/og tags, cadangan Cobalt publik | **Beta** jalur langsung (sering shell login kosong); kalau gagal dan saklar nyala, dicoba lewat instance Cobalt publik |
+| Instagram | Embed/og tags, cadangan FastDL → InDown → Cobalt publik | **Beta** jalur langsung (sering shell login kosong); kalau gagal dan saklar nyala, dicoba lewat FastDL (`fastdl.to`), InDown (`indown.net`) — dua server yang dipakai Mori — lalu instance Cobalt publik |
 
 Sengaja **tidak** didukung: YouTube, Spotify, Apple Music, Threads —
 tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
@@ -62,8 +63,9 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
    tanggal, lokasi), ketuk untuk membuka file, tombol hapus riwayat.
 7. **Cadangan pihak ketiga berantai** — kalau scraping langsung
    gagal, aplikasi mencoba layanan pihak ketiga yang terbukti
-   (TikTok: TikWM → FreeAPI → Cobalt publik; Instagram: Cobalt
-   publik; Facebook: SaveReelsFast → Cobalt; X: FxTwitter → Cobalt)
+   (TikTok: TikWM → FreeAPI → Cobalt publik; Instagram: FastDL →
+   InDown → Cobalt publik; Facebook: SaveReelsFast → Cobalt; X:
+   FxTwitter → Cobalt)
    dan melabeli hasilnya dengan layanan yang dipakai. Saklar di
    layar utama bisa mematikannya (default nyala).
 8. **Salin log** — kalau scraper patah, tombol ini menyalin log
@@ -71,7 +73,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.1.2.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.1.3.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -135,7 +137,8 @@ Satu pengecualian, atas pilihan pemilik aplikasi (18 Desember 2026,
 setelah dijelaskan konsekuensinya): **rantai cadangan pihak ketiga**
 kayak Mori. Jalur ini hanya dipakai kalau scraping langsung gagal,
 dan hanya layanan yang terbukti dari komputer riset: TikWM dan
-FreeAPI (sumbernya TikWM) untuk TikTok, instance Cobalt publik
+FreeAPI (sumbernya TikWM) untuk TikTok, FastDL (`fastdl.to`) dan
+InDown (`indown.net`) untuk Instagram, instance Cobalt publik
 `co.otomir23.me` (TikTok/Instagram/Facebook/X), SaveReelsFast
 (Facebook), FxTwitter (X). Saat dipakai, **link yang kamu analisis
 dan alamat IP HP kamu terkirim ke server layanan itu**. Hasilnya
@@ -160,7 +163,7 @@ Jalur scraping per platform dipilih berdasarkan riset mandiri
 (uji langsung tanpa login/API key/pihak ketiga, Desember 2026);
 Mori (coflyn/Mori, GPL-3.0) hanya referensi fitur — tidak ada kode
 Mori yang disalin. Sejak v1.1.0 NataScrape punya jalur cadangan
-pihak ketiga meniru cara Mori (v1.1.2: rantai TikWM/FreeAPI/Cobalt
+pihak ketiga meniru cara Mori (v1.1.3: rantai FastDL/InDown/TikWM/FreeAPI/Cobalt
 publik/SaveReelsFast/FxTwitter sesuai platform), atas pilihan
 pemilik aplikasi; implementasinya orisinal dan bisa dimatikan.
 
