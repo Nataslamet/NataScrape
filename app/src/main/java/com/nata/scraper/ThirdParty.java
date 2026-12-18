@@ -224,6 +224,28 @@ public final class ThirdParty {
         result.durationSec = duration > 0 ? duration : -1;
         result.note = "Hasil via server pihak ketiga (TikWM) — "
                 + "link dikirim ke server mereka.";
+        // Post foto/foto live: TikWM memberi duration 0, semua size
+        // video 0, images terisi, dan play/hdplay/wmplay menunjuk
+        // file audio yang sama dengan music (terbukti VM 18 Des 2026
+        // untuk @mecaa1aa/photo/7706717429212204306; di HP hasilnya
+        // suara layar hitam). Pilihan video seperti itu tidak layak
+        // ditawarkan: sembunyikan, ganti komposit foto+audio.
+        JSONArray tikwmImages = data.optJSONArray("images");
+        boolean photoPost = tikwmImages != null && tikwmImages.length() > 0
+                && (duration <= 0
+                        || (data.optLong("size", 0) == 0
+                                && data.optLong("hd_size", 0) == 0
+                                && data.optLong("wm_size", 0) == 0));
+        if (photoPost) {
+            result.addLog("TikWM: post foto terdeteksi (duration "
+                    + duration + ", size video 0, " + tikwmImages.length()
+                    + " foto); pilihan Video MP4 TikWM disembunyikan "
+                    + "(isinya audio layar hitam)");
+            result.note = "Hasil via server pihak ketiga (TikWM) — "
+                    + "link dikirim ke server mereka. Post foto: video "
+                    + "gerak foto live tidak tersedia dari TikWM, jadi "
+                    + "MP4-nya dibuat dari foto diam + audio di HP.";
+        }
         // TikWM tidak memberi width/height, hanya ukuran file, dan
         // hdplay tidak selalu lebih besar (uji: hd 1,92 MB < play
         // 1,96 MB). Urutkan + labeli dari ukuran nyata, tanpa angka
@@ -244,23 +266,28 @@ public final class ThirdParty {
             }
         });
         Set<String> seen = new HashSet<>();
-        for (Object[] v : videos) {
-            String size = sizeLabel((Long) v[1]);
-            addOption(result, seen, (String) v[0],
-                    "Video MP4 • " + v[2] + (size.isEmpty() ? "" : " • " + size),
-                    Models.Kind.VIDEO, "mp4", "https://www.tikwm.com/");
+        if (!photoPost) {
+            for (Object[] v : videos) {
+                // Ukuran 0 + durasi 0 = bukan video nyata, lewati juga
+                // di luar deteksi post foto di atas.
+                if (duration <= 0 && (Long) v[1] == 0) continue;
+                String size = sizeLabel((Long) v[1]);
+                addOption(result, seen, (String) v[0],
+                        "Video MP4 • " + v[2] + (size.isEmpty() ? "" : " • " + size),
+                        Models.Kind.VIDEO, "mp4", "https://www.tikwm.com/");
+            }
         }
-        addOption(result, seen, data.optString("music"),
-                "Audio MP3 • musik latar (dari TikWM)",
-                Models.Kind.AUDIO, "mp3", "https://www.tikwm.com/");
-        JSONArray images = data.optJSONArray("images");
+        String music = absolutize(data.optString("music"));
+        JSONArray images = tikwmImages;
         // (diperkaya ukuran di bawah setelah opsi foto terkumpul)
+        String firstPhoto = "";
         if (images != null) {
             for (int i = 0; i < images.length(); i++) {
-                String img = images.optString(i);
+                String img = absolutize(images.optString(i));
                 if (!img.isEmpty() && seen.add(img)) {
+                    if (firstPhoto.isEmpty()) firstPhoto = img;
                     Models.MediaOption option = new Models.MediaOption(
-                            "Foto " + (i + 1) + " (dari TikWM)", img,
+                            "Foto diam " + (i + 1) + " (dari TikWM)", img,
                             Models.Kind.IMAGE, "jpg", false,
                             "https://www.tikwm.com/");
                     option.thumbnailUrl = img;
@@ -268,6 +295,19 @@ public final class ThirdParty {
                 }
             }
         }
+        if (photoPost && !firstPhoto.isEmpty() && !music.isEmpty()) {
+            Models.MediaOption composite = new Models.MediaOption(
+                    "Foto + audio (MP4 dibuat di HP, bukan foto live gerak)",
+                    firstPhoto, Models.Kind.VIDEO, "mp4", false,
+                    "https://www.tikwm.com/");
+            composite.compositeImageUrl = firstPhoto;
+            composite.compositeAudioUrl = music;
+            composite.thumbnailUrl = firstPhoto;
+            result.options.add(0, composite);
+        }
+        addOption(result, seen, data.optString("music"),
+                "Audio MP3 • musik latar (dari TikWM)",
+                Models.Kind.AUDIO, "mp3", "https://www.tikwm.com/");
         enrichImageOptions(result);
         return result;
     }
@@ -291,9 +331,47 @@ public final class ThirdParty {
                 + (source.isEmpty() ? "" : ", sumber " + source)
                 + ") — link dikirim ke server mereka.";
         Set<String> seen = new HashSet<>();
-        addOption(result, seen, info.optString("videoUrl"),
-                "Video MP4 (dari FreeAPI)", Models.Kind.VIDEO, "mp4",
-                "https://www.tiktok.com/");
+        String videoUrl = absolutize(info.optString("videoUrl"));
+        String musicUrl = absolutize(info.optString("musicUrl"));
+        // Post foto: FreeAPI (sumbernya TikWM) memberi videoUrl yang
+        // sama persis dengan musicUrl dan duration kosong — itu file
+        // audio layar hitam, bukan video. Sembunyikan, ganti
+        // komposit foto (cover) + audio yang dibuat di HP.
+        boolean photoPost = !videoUrl.isEmpty()
+                && videoUrl.equals(musicUrl);
+        if (photoPost) {
+            result.addLog("FreeAPI: post foto terdeteksi (videoUrl = "
+                    + "musicUrl); pilihan Video MP4 disembunyikan "
+                    + "(isinya audio layar hitam)");
+            String cover = absolutize(firstNonEmpty(
+                    info.optString("coverImage"), info.optString("thumbnail")));
+            if (!cover.isEmpty()) {
+                Models.MediaOption composite = new Models.MediaOption(
+                        "Foto + audio (MP4 dibuat di HP, bukan foto live gerak)",
+                        cover, Models.Kind.VIDEO, "mp4", false,
+                        "https://www.tiktok.com/");
+                composite.compositeImageUrl = cover;
+                composite.compositeAudioUrl = musicUrl;
+                composite.thumbnailUrl = cover;
+                result.options.add(composite);
+                Models.MediaOption photo = new Models.MediaOption(
+                        "Foto diam (dari FreeAPI)", cover,
+                        Models.Kind.IMAGE, "jpg", false,
+                        "https://www.tiktok.com/");
+                photo.thumbnailUrl = cover;
+                result.options.add(photo);
+                seen.add(cover);
+            }
+            result.note = "Hasil via server pihak ketiga (FreeAPI"
+                    + (source.isEmpty() ? "" : ", sumber " + source)
+                    + ") — link dikirim ke server mereka. Post foto: "
+                    + "video gerak foto live tidak tersedia, jadi "
+                    + "MP4-nya dibuat dari foto diam + audio di HP.";
+        } else {
+            addOption(result, seen, info.optString("videoUrl"),
+                    "Video MP4 (dari FreeAPI)", Models.Kind.VIDEO, "mp4",
+                    "https://www.tiktok.com/");
+        }
         addOption(result, seen, info.optString("musicUrl"),
                 "Audio MP3 • musik latar (dari FreeAPI)",
                 Models.Kind.AUDIO, "mp3", "https://www.tiktok.com/");
@@ -599,12 +677,20 @@ public final class ThirdParty {
                 + " dari " + images.size() + " foto");
     }
 
+    private static String firstNonEmpty(String a, String b) {
+        return a != null && !a.isEmpty() ? a : (b == null ? "" : b);
+    }
+
+    private static String absolutize(String media) {
+        if (media == null || media.isEmpty()) return "";
+        return media.startsWith("/") ? "https://www.tikwm.com" + media : media;
+    }
+
     private static void addOption(Models.ScrapeResult result, Set<String> seen,
                                   String media, String label,
                                   Models.Kind kind, String ext, String referer) {
         if (media == null || media.isEmpty()) return;
-        String absolute = media.startsWith("/")
-                ? "https://www.tikwm.com" + media : media;
+        String absolute = absolutize(media);
         if (!seen.add(absolute)) return;
         result.options.add(new Models.MediaOption(label, absolute, kind, ext,
                 false, referer));

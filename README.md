@@ -15,7 +15,7 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.1.4 (versionCode 8)
+- Package: `com.nata.scraper`, versi 1.1.5 (versionCode 9)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±65 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -80,7 +80,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.1.4.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.1.5.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -124,6 +124,15 @@ menimpa versi lama tanpa uninstall.
   setelah link TikTok dicoba lagi di HP. Hasil gabungan segmen HLS
   (terutama video Reddit `.ts`) juga perlu dites pemutarannya di
   galeri.
+- TikTok post foto/foto live: video gerak asli foto live tidak
+  tersedia dari jalur yang ada (halaman web post foto memberi
+  statusCode 10231 tanpa data item; TikWM/FreeAPI hanya memberi
+  foto diam + file audio layar hitam, yang sejak v1.1.5 tidak lagi
+  ditawarkan sebagai "Video MP4"). Sebagai gantinya ada pilihan
+  **Foto + audio (MP4 dibuat di HP)** — foto diam digabung audio
+  jadi MP4 H.264/AAC di perangkat (MediaCodec/MediaMuxer, maks
+  90 detik) — plus foto diam dan audio terpisah. Itu bukan foto
+  live gerak, dan labelnya menyatakan begitu.
 - TikTok: pilihan file dilabeli apa adanya (resolusi asli WxH —
   tidak pernah format "1280p" untuk portrait 720x1280 — bitrate
   Mbps, codec, ukuran); **tidak diklaim tanpa watermark** karena

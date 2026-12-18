@@ -367,7 +367,9 @@ public final class DownloadManager {
         try {
             File dir = tempDir();
             temp = new File(dir, baseName + "." + option.ext);
-            if (option.hls) {
+            if (option.isComposite()) {
+                downloadComposite(scraped, option, dir, baseName, temp, sink);
+            } else if (option.hls) {
                 String suggested = Hls.download(new Http(), option.url,
                         option.referer, temp, new Hls.Progress() {
                             @Override
@@ -392,6 +394,63 @@ public final class DownloadManager {
             return MediaSaver.save(context, temp, option.kind);
         } finally {
             if (temp != null && temp.exists()) temp.delete();
+        }
+    }
+
+    /**
+     * Komposit foto + audio (post foto TikTok tanpa video gerak
+     * asli): unduh foto diam dan audio, lalu gabung jadi MP4 di
+     * perangkat. Bukan foto live gerak, labelnya sudah jujur di UI.
+     */
+    private void downloadComposite(Models.ScrapeResult scraped,
+                                   Models.MediaOption option, File dir,
+                                   String baseName, File dest,
+                                   final ProgressSink sink) throws Exception {
+        File imageTemp = new File(dir, baseName + "-foto.tmp");
+        File audioTemp = new File(dir, baseName + "-audio.tmp");
+        try {
+            Models.MediaOption imageOption = new Models.MediaOption(
+                    option.label, option.compositeImageUrl,
+                    Models.Kind.IMAGE, "jpg", false, option.referer,
+                    option.userAgent, option.cookie);
+            sink.onProgress(5, "Mengunduh foto");
+            downloadDirect(scraped, imageOption, imageTemp,
+                    new ProgressSink() {
+                        @Override
+                        public void onProgress(int percent, String detail) {
+                            sink.onProgress(percent >= 0
+                                    ? 5 + percent * 15 / 100 : 5,
+                                    "Mengunduh foto \u2022 " + detail);
+                        }
+                    });
+            Models.MediaOption audioOption = new Models.MediaOption(
+                    option.label, option.compositeAudioUrl,
+                    Models.Kind.AUDIO, "mp3", false, option.referer,
+                    option.userAgent, option.cookie);
+            sink.onProgress(20, "Mengunduh audio");
+            downloadDirect(scraped, audioOption, audioTemp,
+                    new ProgressSink() {
+                        @Override
+                        public void onProgress(int percent, String detail) {
+                            sink.onProgress(percent >= 0
+                                    ? 20 + percent * 15 / 100 : 20,
+                                    "Mengunduh audio \u2022 " + detail);
+                        }
+                    });
+            if (cancelled) throw new IOException("Dibatalkan");
+            sink.onProgress(40, "Membuat MP4 foto + audio");
+            PhotoAudioMuxer.mux(imageTemp, audioTemp, dest,
+                    new PhotoAudioMuxer.Progress() {
+                        @Override
+                        public boolean onProgress(int percent, String stage) {
+                            sink.onProgress(percent, stage);
+                            return !cancelled;
+                        }
+                    });
+            scraped.log.add("Komposit foto + audio selesai dibuat di HP");
+        } finally {
+            if (imageTemp.exists()) imageTemp.delete();
+            if (audioTemp.exists()) audioTemp.delete();
         }
     }
 

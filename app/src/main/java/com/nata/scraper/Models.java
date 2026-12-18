@@ -27,6 +27,18 @@ public final class Models {
         public String thumbnailUrl = "";
         /** Ukuran file terdeteksi dari header, -1 = tidak diketahui. */
         public long sizeBytes = -1;
+        /**
+         * Opsi komposit foto+audio (post foto TikTok yang video
+         * gerak aslinya tidak tersedia): URL foto diam + URL audio
+         * yang digabung jadi MP4 di perangkat. Kosong = opsi biasa.
+         */
+        public String compositeImageUrl = "";
+        public String compositeAudioUrl = "";
+
+        public boolean isComposite() {
+            return !compositeImageUrl.isEmpty()
+                    && !compositeAudioUrl.isEmpty();
+        }
 
         public MediaOption(String label, String url, Kind kind, String ext,
                            boolean hls, String referer) {

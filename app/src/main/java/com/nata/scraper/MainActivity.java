@@ -515,10 +515,10 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         TextView subtitle = text(
-                "Downloader scraping langsung dari HP. Kalau TikTok gagal, ada\n"
-                        + "cadangan via server pihak ketiga (TikWM) \u2014 bisa dimatikan di bawah.\n"
-                        + "Didukung: TikTok, X, Facebook publik, Pinterest, Reddit, "
-                        + "SoundCloud, Instagram (beta).\n"
+                "Downloader scraping langsung dari HP. Kalau jalur langsung gagal, ada\n"
+                        + "cadangan via server pihak ketiga \u2014 bisa dimatikan di bawah.\n"
+                        + "Didukung: TikTok, Instagram, X, Facebook publik, Pinterest, "
+                        + "Reddit, SoundCloud.\n"
                         + "YouTube pakai NataDL ya.",
                 14, COLOR_MUTED);
         subtitle.setPadding(0, dp(4), 0, dp(18));

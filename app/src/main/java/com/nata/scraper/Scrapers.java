@@ -299,6 +299,24 @@ public final class Scrapers {
         long duration = video.optLong("duration", -1);
         result.durationSec = duration > 0 ? duration : -1;
 
+        // Post foto (termasuk foto live): imagePost terisi. Untuk post
+        // begini playAddr/downloadAddr TikTok isinya audio layar hitam
+        // (terbukti di HP Nata + uji VM 18 Des 2026: halaman web post
+        // foto live malah statusCode 10231 tanpa itemStruct), jadi
+        // keduanya tidak ditawarkan. Varian bitrateInfo berdimensi
+        // nyata adalah satu-satunya kandidat video gerak asli.
+        JSONObject imagePost = item.optJSONObject("imagePost");
+        JSONArray postImages = imagePost == null ? null
+                : imagePost.optJSONArray("images");
+        boolean photoPost = postImages != null && postImages.length() > 0;
+        JSONObject music = item.optJSONObject("music");
+        String musicUrl = music == null ? "" : music.optString("playUrl");
+        if (photoPost) {
+            result.addLog("Post foto TikTok terdeteksi ("
+                    + postImages.length() + " foto); playAddr/"
+                    + "downloadAddr tidak ditawarkan (audio layar hitam)");
+        }
+
         Set<String> seen = new HashSet<>();
         // Varian bitrate yang benar-benar ada di JSON.
         JSONArray bitrates = video.optJSONArray("bitrateInfo");
@@ -324,10 +342,15 @@ public final class Scrapers {
         for (JSONObject v : variants) {
             JSONObject play = v.optJSONObject("PlayAddr");
             String media = firstUrlList(play);
-            if (media.isEmpty() || !seen.add(media)) continue;
-            StringBuilder label = new StringBuilder("Video MP4");
+            if (media.isEmpty()) continue;
             int width = play == null ? 0 : play.optInt("Width", 0);
             int height = play == null ? 0 : play.optInt("Height", 0);
+            // Di post foto, varian tanpa dimensi nyata bukan video
+            // gerak (itu jalur audio); jangan tawarkan sebagai video.
+            if (photoPost && (width == 0 || height == 0)) continue;
+            if (!seen.add(media)) continue;
+            StringBuilder label = new StringBuilder(photoPost
+                    ? "Foto live (video gerak)" : "Video MP4");
             if (width > 0 && height > 0) {
                 label.append(" \u2022 ").append(width).append('x').append(height);
             }
@@ -351,41 +374,63 @@ public final class Scrapers {
                     Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/",
                         successUa, successCookie));
         }
-        String playAddr = video.optString("playAddr");
-        if (!playAddr.isEmpty() && seen.add(playAddr)) {
-            result.options.add(new Models.MediaOption("Video MP4 \u2022 standar (playAddr TikTok)", playAddr,
-                    Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/",
-                        successUa, successCookie));
+        if (!photoPost) {
+            String playAddr = video.optString("playAddr");
+            if (!playAddr.isEmpty() && seen.add(playAddr)) {
+                result.options.add(new Models.MediaOption("Video MP4 \u2022 standar (playAddr TikTok)", playAddr,
+                        Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/",
+                            successUa, successCookie));
+            }
+            String downloadAddr = video.optString("downloadAddr");
+            if (!downloadAddr.isEmpty() && seen.add(downloadAddr)) {
+                result.options.add(new Models.MediaOption("Video MP4 \u2022 versi unduhan resmi TikTok (mungkin ada watermark)",
+                        downloadAddr, Models.Kind.VIDEO, "mp4", false,
+                        "https://www.tiktok.com/", successUa, successCookie));
+            }
         }
-        String downloadAddr = video.optString("downloadAddr");
-        if (!downloadAddr.isEmpty() && seen.add(downloadAddr)) {
-            result.options.add(new Models.MediaOption("Video MP4 \u2022 versi unduhan resmi TikTok (mungkin ada watermark)",
-                    downloadAddr, Models.Kind.VIDEO, "mp4", false,
-                    "https://www.tiktok.com/", successUa, successCookie));
-        }
-        // Slide foto.
-        JSONObject imagePost = item.optJSONObject("imagePost");
-        if (imagePost != null) {
-            JSONArray images = imagePost.optJSONArray("images");
-            if (images != null) {
-                for (int i = 0; i < images.length(); i++) {
-                    JSONObject img = images.optJSONObject(i);
-                    String media = img == null ? ""
-                            : firstUrlList(img.optJSONObject("imageURL"));
-                    if (!media.isEmpty() && seen.add(media)) {
-                        result.options.add(new Models.MediaOption(
-                                "Foto " + (i + 1), media, Models.Kind.IMAGE,
-                                extOf(media, "jpg"), false, "https://www.tiktok.com/",
-                                successUa, successCookie));
-                    }
+        // Foto diam slide + komposit foto+audio bila tidak ada video
+        // gerak asli. Komposit dibuat di HP (MediaCodec/MediaMuxer)
+        // dan dilabeli jujur, bukan diklaim foto live.
+        String firstPhoto = "";
+        if (postImages != null) {
+            for (int i = 0; i < postImages.length(); i++) {
+                JSONObject img = postImages.optJSONObject(i);
+                String media = img == null ? ""
+                        : firstUrlList(img.optJSONObject("imageURL"));
+                if (!media.isEmpty() && seen.add(media)) {
+                    if (firstPhoto.isEmpty()) firstPhoto = media;
+                    Models.MediaOption option = new Models.MediaOption(
+                            "Foto diam " + (i + 1), media, Models.Kind.IMAGE,
+                            extOf(media, "jpg"), false, "https://www.tiktok.com/",
+                            successUa, successCookie);
+                    option.thumbnailUrl = media;
+                    result.options.add(option);
                 }
             }
         }
-        JSONObject music = item.optJSONObject("music");
-        if (music != null && !music.optString("playUrl").isEmpty()
-                && seen.add(music.optString("playUrl"))) {
+        boolean hasLiveVideo = false;
+        for (Models.MediaOption option : result.options) {
+            if (option.kind == Models.Kind.VIDEO) hasLiveVideo = true;
+        }
+        if (photoPost && !hasLiveVideo && !firstPhoto.isEmpty()
+                && !musicUrl.isEmpty()) {
+            Models.MediaOption composite = new Models.MediaOption(
+                    "Foto + audio (MP4 dibuat di HP, bukan foto live gerak)",
+                    firstPhoto, Models.Kind.VIDEO, "mp4", false,
+                    "https://www.tiktok.com/", successUa, successCookie);
+            composite.compositeImageUrl = firstPhoto;
+            composite.compositeAudioUrl = musicUrl;
+            composite.thumbnailUrl = firstPhoto;
+            result.options.add(0, composite);
+            result.note = "Post foto TikTok: video gerak foto live "
+                    + "tidak tersedia dari jalur ini, jadi MP4-nya "
+                    + "dibuat dari foto diam + audio di HP.";
+            result.addLog("Foto live gerak asli tidak ditemukan; "
+                    + "ditawarkan komposit foto + audio");
+        }
+        if (!musicUrl.isEmpty() && seen.add(musicUrl)) {
             result.options.add(new Models.MediaOption("Audio MP3 • musik latar",
-                    music.optString("playUrl"), Models.Kind.AUDIO, "mp3", false,
+                    musicUrl, Models.Kind.AUDIO, "mp3", false,
                     "https://www.tiktok.com/", successUa, successCookie));
         }
 
