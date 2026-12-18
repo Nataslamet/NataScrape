@@ -110,6 +110,15 @@ Tidak ada server NataScrape, tidak ada analytics/tracking, tidak ada
 akun. Request hanya pergi ke platform asal link (dan CDN medianya)
 langsung dari HP kamu. Riwayat download disimpan lokal di aplikasi.
 
+## Kontributor
+
+- **Nata** ([@Nataslamet](https://github.com/Nataslamet)) — pemilik repo,
+  ide, pengujian di HP, dan keputusan fitur.
+- **Muse** — asisten AI dari Meta yang membantu riset jalur scraping,
+  menulis kode, membangun APK, dan menyiapkan rilis ini bareng Nata.
+  Muse tidak punya akun GitHub sendiri, jadi namanya dicatat di sini
+  sebagai kredit, bukan sebagai akun kontributor GitHub.
+
 ## Lisensi & atribusi
 
 Kode NataScrape orisinal, dilisensikan **GPL-3.0** (lihat `LICENSE`).
