@@ -25,6 +25,8 @@ import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.CompoundButton;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -398,7 +400,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         TextView subtitle = text(
-                "Downloader scraping langsung dari HP, tanpa pihak ketiga.\n"
+                "Downloader scraping langsung dari HP. Kalau TikTok gagal, ada\n"
+                        + "cadangan via server pihak ketiga (TikWM) \u2014 bisa dimatikan di bawah.\n"
                         + "Didukung: TikTok, X, Facebook publik, Pinterest, Reddit, "
                         + "SoundCloud, Instagram (beta).\n"
                         + "YouTube pakai NataDL ya.",
@@ -443,6 +446,27 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         buttonRow.addView(analyzeButton, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(buttonRow, rowParams);
+
+        final Switch thirdPartySwitch = new Switch(this);
+        thirdPartySwitch.setText("Cadangan pihak ketiga (TikWM) kalau TikTok gagal"
+                + " \u2014 link dikirim ke server mereka");
+        thirdPartySwitch.setTextColor(COLOR_TEXT);
+        thirdPartySwitch.setTextSize(14);
+        thirdPartySwitch.setChecked(ThirdParty.isEnabled(this));
+        LinearLayout.LayoutParams switchParams = matchWrap();
+        switchParams.topMargin = dp(14);
+        thirdPartySwitch.setOnCheckedChangeListener(
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView,
+                                                 boolean isChecked) {
+                        ThirdParty.setEnabled(MainActivity.this, isChecked);
+                        toast(isChecked
+                                ? "Cadangan pihak ketiga nyala."
+                                : "Cadangan pihak ketiga mati \u2014 murni scraping langsung.");
+                    }
+                });
+        root.addView(thirdPartySwitch, switchParams);
 
         infoCard = new LinearLayout(this);
         infoCard.setOrientation(LinearLayout.VERTICAL);
@@ -547,7 +571,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.addView(historyContainer, historyParams);
 
         TextView footer = text(
-                "NataScrape v1.0 • tanpa iklan, tanpa login, tanpa tracking. "
+                "NataScrape v1.1.0 \u2022 tanpa iklan, tanpa login, tanpa tracking. "
                         + "Scraper bisa patah kalau platform mengubah halamannya; "
                         + "kalau error, salin log dan laporkan.",
                 12, COLOR_MUTED);

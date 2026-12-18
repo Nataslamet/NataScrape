@@ -113,7 +113,8 @@ public final class DownloadManager {
             @Override
             public void run() {
                 try {
-                    final Models.ScrapeResult scraped = Scrapers.scrape(url);
+                    final Models.ScrapeResult scraped = Scrapers.scrape(url,
+                            ThirdParty.isEnabled(context));
                     final Bitmap thumb = loadThumbnail(scraped.thumbnail);
                     post(new Runnable() {
                         @Override

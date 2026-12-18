@@ -1,48 +1,49 @@
-# NataScrape v1.0.2
+# NataScrape v1.1.0
 
-Perbaikan parser TikTok. Log v1.0.1 dari Galaxy A56 menunjukkan akar
-masalahnya spesifik: semua percobaan User-Agent desktop kena halaman
-challenge kecil (1.462–1.485 char), tapi percobaan mobile sebenarnya
-berhasil dapat halaman penuh (473.223 char) — hanya saja parser
-bilang "data video tidak ada". Sebabnya: halaman desktop menaruh
-data video di jalur JSON `webapp.video-detail`, sedangkan halaman
-mobile (reflow) menaruhnya di `webapp.reflow.video.detail`, dan
-parser v1.0.1 hanya membaca jalur desktop.
+Jalur cadangan pihak ketiga kayak Mori, atas pilihan Nata (18 Desember
+2026, setelah dijelaskan bahwa link-nya akan terlihat server pihak
+ketiga), plus label pilihan TikTok yang lebih jelas.
 
-## Yang diperbaiki
+## Yang baru
 
-- Parser TikTok membaca beberapa jalur JSON berurutan:
-  `webapp.video-detail` (desktop), lalu
-  `webapp.reflow.video.detail` (mobile), lalu pencarian rekursif
-  terbatas untuk `itemStruct` yang ID-nya cocok dengan video yang
-  dicari — jaga-jaga TikTok mengganti nama kunci lagi.
-- Percobaan dianggap sukses hanya kalau `itemStruct.video` benar
-  punya `playAddr`/`downloadAddr`/varian `bitrateInfo` yang bisa
-  dipakai (atau gambar slide foto), dan log mencatat jalur mana
-  yang ketemu.
-- Urutan strategi diubah mengikuti bukti log HP: setelah URL asli
-  (untuk resolve redirect link pendek), URL kanonis UA mobile
-  dicoba lebih dulu, lalu pemanasan cookie + mobile; strategi
-  desktop, query webapp, dan kanonis ID saja jadi cadangan. Jadi
-  tidak lagi membuang percobaan desktop yang selalu kena challenge
-  di HP.
+- **Cadangan TikTok via TikWM**: scraping langsung tetap dicoba dulu.
+  Hanya kalau gagal, aplikasi mengirim link ke API publik TikWM
+  (`www.tikwm.com/api`, tanpa API key/login) dan menampilkan hasilnya
+  dengan label jelas "via server pihak ketiga (TikWM) — link dikirim
+  ke server mereka", termasuk di log. Pilihan format apa adanya dari
+  respons TikWM: HD dan standar yang **diklaim tanpa watermark oleh
+  TikWM** (klaim layanan itu, bukan jaminan aplikasi ini), versi
+  watermark, musik MP3, dan foto slide bila ada.
+- **Saklar di layar utama** untuk mematikan cadangan pihak ketiga
+  (default nyala sesuai pilihan Nata). Mati = murni scraping langsung
+  seperti v1.0.x.
+- **Label pilihan TikTok langsung diperbaiki**: sekarang menampilkan
+  resolusi (mis. 720x1280), bitrate Mbps, codec (H.264/H.265), dan
+  ukuran file, diurutkan kualitas tertinggi di atas — varian
+  se-resolusi tidak lagi tampil duplikat membingungkan. Label mentah
+  "downloadAddr" diganti "versi unduhan resmi TikTok (mungkin ada
+  watermark)". Akar masalah label lama: field JSON-nya `Bitrate`,
+  bukan `BitRate`, jadi bitrate tidak pernah terbaca.
 
 ## Catatan jujur
 
-- Parser baru terbukti terhadap halaman contoh mobile dan desktop
-  dari komputer riset (keduanya menghasilkan itemStruct + playAddr
-  untuk video yang sama), tapi **belum terbukti di HP** sampai link
-  TikTok dicoba lagi di Galaxy A56. Kalau masih gagal, tekan Salin
-  log dan laporkan — log sekarang juga menyebut jalur JSON yang
-  ketemu.
-- Platform lain tidak berubah: X/Twitter, Facebook (video publik),
-  Pinterest, Reddit, SoundCloud, Instagram (beta). YouTube, Spotify,
-  Apple Music, Threads tetap tidak didukung (YouTube pakai NataDL).
-- TikTok tetap tidak diklaim tanpa watermark (belum terverifikasi).
+- Data yang terkirim saat cadangan dipakai: **link TikTok + alamat IP
+  HP** ke server TikWM. Platform lain tidak pernah memakai pihak
+  ketiga.
+- **Instagram tidak punya jalur pihak ketiga** di versi ini: kandidat
+  SnapInsta/FastDL/InDown tidak merespons dari komputer riset
+  (koneksi ditutup) dan Cobalt butuh auth, jadi tidak dikarang.
+  Instagram tetap beta scraping langsung.
+- TikWM terbukti dari komputer riset untuk link contoh
+  `vt.tiktok.com/ZSGxTwBxT` (respons berisi URL media HD/standar/
+  musik yang range-nya 200), tapi **belum terbukti di HP** sampai
+  dicoba di Galaxy A56. Kalau gagal, tekan Salin log dan laporkan —
+  log mencatat layanan yang dipakai dan statusnya.
+- Watermark tetap tidak diklaim mutlak tanpa watermark.
 
 ## File
 
-- `NataScrape-v1.0.2.apk` — universal (semua arsitektur CPU),
+- `NataScrape-v1.1.0.apk` — universal (semua arsitektur CPU),
   Android 8 ke atas, ditandatangani keystore yang sama dengan
-  v1.0/v1.0.1 jadi bisa langsung menimpa instalasi lama tanpa
-  uninstall.
+  v1.0/v1.0.1/v1.0.2 jadi bisa langsung menimpa instalasi lama tanpa
+  uninstall. Pengaturan saklar tersimpan di aplikasi.

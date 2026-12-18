@@ -3,15 +3,16 @@
 Downloader Android berbasis **scraping langsung di HP** — tempel/share link,
 aplikasi membaca halaman platform-nya, mencari alamat file media aslinya,
 lalu mengunduhnya ke galeri/pemutar musik. Tanpa iklan, tanpa login,
-tanpa tracking, dan **tanpa layanan downloader pihak ketiga**: link kamu
-hanya dikirim ke platform asalnya (TikTok, X, dll), bukan ke server orang
-lain.
+tanpa tracking. Scraping langsung selalu dicoba dulu; khusus TikTok,
+kalau jalur langsung gagal ada **cadangan via server pihak ketiga
+(TikWM)** kayak Mori — itu pilihan pemilik aplikasi, dan bisa dimatikan
+lewat saklar di layar utama (lihat bagian Privasi).
 
 Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.0.2 (versionCode 3)
+- Package: `com.nata.scraper`, versi 1.1.0 (versionCode 4)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±53 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -57,12 +58,16 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
    diberi nomor.
 6. **Riwayat** — daftar download selesai (judul, platform, format,
    tanggal, lokasi), ketuk untuk membuka file, tombol hapus riwayat.
-7. **Salin log** — kalau scraper patah, tombol ini menyalin log
+7. **Cadangan pihak ketiga (TikTok)** — kalau scraping langsung TikTok
+   gagal, aplikasi mencoba API publik TikWM dan melabeli hasilnya
+   "via server pihak ketiga (TikWM)". Saklar di layar utama bisa
+   mematikannya (default nyala).
+8. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.0.2.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.1.0.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -106,15 +111,29 @@ menimpa versi lama tanpa uninstall.
   setelah link TikTok dicoba lagi di HP. Hasil gabungan segmen HLS
   (terutama video Reddit `.ts`) juga perlu dites pemutarannya di
   galeri.
-- TikTok: pilihan file dilabeli apa adanya; **tidak diklaim tanpa
-  watermark** karena belum terverifikasi visual.
+- TikTok: pilihan file dilabeli apa adanya (resolusi, bitrate Mbps,
+  codec, ukuran); **tidak diklaim tanpa watermark** karena belum
+  terverifikasi visual. Label "diklaim tanpa watermark oleh TikWM"
+  adalah klaim layanan itu, bukan jaminan aplikasi ini.
 - Satu download dalam satu waktu, belum ada antrean/jadwal/playlist.
 
 ## Privasi
 
 Tidak ada server NataScrape, tidak ada analytics/tracking, tidak ada
-akun. Request hanya pergi ke platform asal link (dan CDN medianya)
-langsung dari HP kamu. Riwayat download disimpan lokal di aplikasi.
+akun. Riwayat download disimpan lokal di aplikasi.
+
+Satu pengecualian, atas pilihan pemilik aplikasi (18 Desember 2026,
+setelah dijelaskan konsekuensinya): **cadangan pihak ketiga TikTok via
+TikWM** (`www.tikwm.com/api`). Jalur ini hanya dipakai kalau scraping
+langsung TikTok gagal. Saat dipakai, **link TikTok yang kamu analisis
+dan alamat IP HP kamu terkirim ke server TikWM**, sama seperti Mori
+mengirim link ke layanan downloader pihak ketiga. Hasilnya dilabeli
+jelas di aplikasi dan log. Matikan saklar "Cadangan pihak ketiga
+(TikWM)" di layar utama kalau tidak mau — aplikasi kembali murni
+scraping langsung. Platform lain tidak pernah memakai pihak ketiga;
+Instagram tidak punya jalur pihak ketiga di aplikasi ini karena
+kandidat layanannya (SnapInsta/FastDL/InDown/Cobalt) tidak terbukti
+bisa dipakai tanpa login/API key saat diuji.
 
 ## Kontributor
 
@@ -131,8 +150,9 @@ Kode NataScrape orisinal, dilisensikan **GPL-3.0** (lihat `LICENSE`).
 Jalur scraping per platform dipilih berdasarkan riset mandiri
 (uji langsung tanpa login/API key/pihak ketiga, Desember 2026);
 Mori (coflyn/Mori, GPL-3.0) hanya referensi fitur — tidak ada kode
-Mori yang disalin, dan berbeda dari Mori, NataScrape tidak mengirim
-link ke layanan downloader pihak ketiga.
+Mori yang disalin. Sejak v1.1.0 NataScrape punya satu jalur cadangan
+pihak ketiga (TikWM untuk TikTok) meniru cara Mori, atas pilihan
+pemilik aplikasi; implementasinya orisinal dan bisa dimatikan.
 
 Unduh hanya konten yang kamu punya hak untuk menyimpannya, dan patuhi
 ketentuan layanan tiap platform.

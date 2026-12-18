@@ -21,8 +21,10 @@ import java.util.regex.Pattern;
 
 /**
  * Scraper per platform, porting prototipe riset Python (18 Des 2026).
- * Prinsip: tanpa login, tanpa API key, tanpa layanan pihak ketiga.
- * Semua request langsung dari HP ke platform-nya.
+ * Prinsip: tanpa login, tanpa API key. Scraping langsung dari HP ke
+ * platform-nya selalu dicoba dulu; khusus TikTok, kalau jalur langsung
+ * gagal dan saklar pihak ketiga nyala, ada fallback via TikWM
+ * (lihat ThirdParty.java) — pilihan user 18 Des 2026.
  *
  * Jalur yang terbukti dari VM riset: TikTok (JSON rehydration), X
  * (sindikasi embed), Facebook (embed plugin), Pinterest (og + pinimg),
@@ -42,9 +44,22 @@ public final class Scrapers {
 
     public static Models.ScrapeResult scrape(String url)
             throws Models.ScrapeException {
+        return scrape(url, true);
+    }
+
+    public static Models.ScrapeResult scrape(String url,
+                                              boolean thirdPartyEnabled)
+            throws Models.ScrapeException {
         String host = hostOf(url);
         try {
-            if (host.endsWith("tiktok.com")) return tiktok(url);
+            if (host.endsWith("tiktok.com")) {
+                try {
+                    return tiktok(url);
+                } catch (Models.ScrapeException directError) {
+                    if (!thirdPartyEnabled) throw directError;
+                    return ThirdParty.tiktokViaTikwm(url, directError);
+                }
+            }
             if (host.equals("x.com") || host.endsWith("twitter.com")) return twitterX(url);
             if (host.endsWith("facebook.com") || host.equals("fb.watch")
                     || host.endsWith("fb.com")) return facebook(url);
@@ -254,38 +269,55 @@ public final class Scrapers {
                 if (v != null) variants.add(v);
             }
         }
+        // Urut kualitas tertinggi di atas: sisi panjang terbesar dulu,
+        // lalu bitrate terbesar. Field JSON-nya "Bitrate" (bukan
+        // "BitRate") dan "CodecType" — terverifikasi dari halaman asli.
         Collections.sort(variants, new Comparator<JSONObject>() {
             @Override
             public int compare(JSONObject a, JSONObject b) {
-                return Long.compare(b.optLong("BitRate", 0), a.optLong("BitRate", 0));
+                int bySize = Integer.compare(longSide(b), longSide(a));
+                if (bySize != 0) return bySize;
+                return Long.compare(bitrateOf(b), bitrateOf(a));
             }
         });
         int variantNo = 1;
         for (JSONObject v : variants) {
-            String media = firstUrlList(v.optJSONObject("PlayAddr"));
+            JSONObject play = v.optJSONObject("PlayAddr");
+            String media = firstUrlList(play);
             if (media.isEmpty() || !seen.add(media)) continue;
             StringBuilder label = new StringBuilder("Video MP4");
-            int height = v.optJSONObject("PlayAddr") == null ? 0
-                    : v.optJSONObject("PlayAddr").optInt("Height", 0);
-            if (height > 0) label.append(" • ").append(height).append('p');
-            long bitrate = v.optLong("BitRate", 0);
-            if (bitrate > 0) {
-                label.append(" • ").append(String.format(Locale.US, "%.1f Mbps",
-                        bitrate / 1000000.0));
+            int width = play == null ? 0 : play.optInt("Width", 0);
+            int height = play == null ? 0 : play.optInt("Height", 0);
+            if (width > 0 && height > 0) {
+                label.append(" \u2022 ").append(width).append('x').append(height);
+            } else if (height > 0) {
+                label.append(" \u2022 ").append(height).append('p');
             }
-            if (height == 0 && bitrate == 0) label.append(" • varian ").append(variantNo);
+            long bitrate = bitrateOf(v);
+            if (bitrate > 0) {
+                label.append(" \u2022 ").append(String.format(Locale.US,
+                        "%.1f Mbps", bitrate / 1000000.0));
+            }
+            String codec = codecLabel(v.optString("CodecType"));
+            if (!codec.isEmpty()) label.append(" \u2022 ").append(codec);
+            long dataSize = play == null ? 0 : play.optLong("DataSize", 0);
+            String size = ThirdParty.sizeLabel(dataSize);
+            if (!size.isEmpty()) label.append(" \u2022 ").append(size);
+            if (width == 0 && height == 0 && bitrate == 0) {
+                label.append(" \u2022 varian ").append(variantNo);
+            }
             variantNo++;
             result.options.add(new Models.MediaOption(label.toString(), media,
                     Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/"));
         }
         String playAddr = video.optString("playAddr");
         if (!playAddr.isEmpty() && seen.add(playAddr)) {
-            result.options.add(new Models.MediaOption("Video MP4 • standar", playAddr,
+            result.options.add(new Models.MediaOption("Video MP4 \u2022 standar (playAddr TikTok)", playAddr,
                     Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/"));
         }
         String downloadAddr = video.optString("downloadAddr");
         if (!downloadAddr.isEmpty() && seen.add(downloadAddr)) {
-            result.options.add(new Models.MediaOption("Video MP4 • downloadAddr",
+            result.options.add(new Models.MediaOption("Video MP4 \u2022 versi unduhan resmi TikTok (mungkin ada watermark)",
                     downloadAddr, Models.Kind.VIDEO, "mp4", false,
                     "https://www.tiktok.com/"));
         }
@@ -321,6 +353,27 @@ public final class Scrapers {
         }
         result.addLog("Pilihan media: " + result.options.size());
         return result;
+    }
+
+    private static long bitrateOf(JSONObject variant) {
+        long b = variant.optLong("Bitrate", 0);
+        return b > 0 ? b : variant.optLong("BitRate", 0);
+    }
+
+    private static int longSide(JSONObject variant) {
+        JSONObject play = variant.optJSONObject("PlayAddr");
+        if (play == null) return 0;
+        return Math.max(play.optInt("Width", 0), play.optInt("Height", 0));
+    }
+
+    private static String codecLabel(String codecType) {
+        if (codecType == null || codecType.isEmpty()) return "";
+        String c = codecType.toLowerCase(Locale.US);
+        if (c.contains("h265") || c.contains("hevc") || c.contains("bytevc")) {
+            return "H.265/HEVC";
+        }
+        if (c.contains("h264") || c.contains("avc")) return "H.264";
+        return codecType;
     }
 
     /**
