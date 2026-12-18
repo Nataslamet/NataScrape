@@ -15,9 +15,9 @@ Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
 ada kode Mori di sini. Untuk YouTube, pakai NataDL (berbasis yt-dlp) —
 YouTube tidak bisa di-scrape langsung tanpa pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.1.3 (versionCode 7)
+- Package: `com.nata.scraper`, versi 1.1.4 (versionCode 8)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
-  tanpa native library, ukuran ±53 KB)
+  tanpa native library, ukuran ±65 KB)
 - UI Bahasa Indonesia, tema gelap
 - Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
 
@@ -50,7 +50,14 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 3. **Download** — progress persen + ukuran, tombol Batal, foreground
    service + notifikasi progress (ada tombol Batal di notifikasi)
    supaya download lanjut saat aplikasi di-background/layar mati.
-   Izin notifikasi ditolak pun download tetap jalan.
+   Izin notifikasi ditolak pun download tetap jalan. Untuk
+   carousel/slide foto ada tombol **Unduh semua foto (N)**: semua
+   foto diunduh berurutan ke `Pictures/NataScrape` dengan nama
+   berurutan (`judul_1.jpg`, `judul_2.jpg`, dst), progres per foto
+   plus ringkasan sukses/gagal; satu foto gagal tidak menghentikan
+   sisanya. Thumbnail di kartu hasil mengikuti foto yang dipilih,
+   dan label foto menyertakan ukuran file bila terdeteksi dari
+   header server.
 4. **HLS** (SoundCloud, Reddit) — playlist + segmen diunduh lalu
    digabung jadi satu file, termasuk playlist varian (resolusi bisa
    dipilih untuk Reddit), init segment, byte-range, dan enkripsi
@@ -73,7 +80,7 @@ tanpa pihak ketiga tidak terbukti bisa. Link YouTube diarahkan ke NataDL.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.1.3.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.1.4.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.

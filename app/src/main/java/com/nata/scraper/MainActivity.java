@@ -7,6 +7,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -32,7 +34,9 @@ import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -59,6 +63,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Button pasteButton;
     private Button analyzeButton;
     private Button downloadButton;
+    private Button downloadAllButton;
     private Button cancelButton;
     private Button copyLogButton;
     private LinearLayout infoCard;
@@ -74,6 +79,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private LinearLayout historyContainer;
     private int shownHistoryVersion = -1;
     private Models.ScrapeResult shownResult = null;
+    private boolean rebuildingOptions = false;
+    private final Map<String, Bitmap> thumbCache = new HashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -211,6 +218,21 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         int checkedId = optionGroup.getCheckedRadioButtonId();
         int index = checkedId >= 1000 ? checkedId - 1000 : 0;
         if (index < 0 || index >= result.options.size()) index = 0;
+        requestDownloadPermissions();
+        manager.startDownload(result, result.options.get(index));
+    }
+
+    private void onDownloadAllClicked() {
+        Models.ScrapeResult result = manager.result;
+        if (result == null || result.imageOptions().size() < 2) {
+            toast("Tidak ada carousel foto untuk diunduh semua.");
+            return;
+        }
+        requestDownloadPermissions();
+        manager.startDownloadAll(result);
+    }
+
+    private void requestDownloadPermissions() {
         requestNotificationPermissionIfNeeded();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -218,7 +240,6 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             requestPermissions(
                     new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 11);
         }
-        manager.startDownload(result, result.options.get(index));
     }
 
     private void onCopyLogClicked() {
@@ -255,6 +276,21 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         analyzeButton.setEnabled(!busy);
         pasteButton.setEnabled(!busy);
         downloadButton.setEnabled(!busy && manager.result != null);
+        int photoCount = manager.result == null
+                ? 0 : manager.result.imageOptions().size();
+        downloadAllButton.setVisibility(
+                photoCount >= 2 ? View.VISIBLE : View.GONE);
+        downloadAllButton.setEnabled(!busy && photoCount >= 2);
+        if (photoCount >= 2) {
+            downloadAllButton.setText("Unduh semua foto (" + photoCount + ")");
+        }
+        // Selama analisis/unduhan berjalan pilihan dikunci: mengganti
+        // radio di tengah analisis ulang membuat tampilan berbayang
+        // (hasil lama masih tampil, pilihan berubah, lalu hasil baru
+        // mengganti semuanya) — terbukti di video laporan 18 Des 2026.
+        for (int i = 0; i < optionGroup.getChildCount(); i++) {
+            optionGroup.getChildAt(i).setEnabled(!busy);
+        }
         cancelButton.setVisibility(manager.downloading ? View.VISIBLE : View.GONE);
         copyLogButton.setVisibility(
                 manager.lastLog != null && !manager.lastLog.isEmpty()
@@ -283,9 +319,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             }
         }
 
-        statusText.setText(manager.statusText);
+        if (!manager.statusText.equals(statusText.getText().toString())) {
+            statusText.setText(manager.statusText);
+        }
         statusText.setVisibility(manager.statusText.isEmpty() ? View.GONE : View.VISIBLE);
-        messageText.setText(manager.messageText);
+        if (!manager.messageText.equals(messageText.getText().toString())) {
+            messageText.setText(manager.messageText);
+        }
         messageText.setTextColor(manager.messageIsError ? COLOR_ERROR : COLOR_MUTED);
         messageText.setVisibility(
                 manager.messageText.isEmpty() ? View.GONE : View.VISIBLE);
@@ -298,32 +338,105 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
     private void rebuildInfoCard() {
         Models.ScrapeResult result = manager.result;
-        optionGroup.removeAllViews();
-        if (result == null) return;
-        infoTitle.setText(result.title.isEmpty() ? "(tanpa judul)" : result.title);
-        StringBuilder meta = new StringBuilder(result.platform);
-        if (!result.author.isEmpty()) meta.append(" • ").append(result.author);
-        if (result.durationSec > 0) {
-            meta.append(" • ").append(formatDuration(result.durationSec));
+        rebuildingOptions = true;
+        try {
+            // clearCheck + removeAllViews: tanpa clearCheck, RadioGroup
+            // masih mengingat id terpilih dari hasil sebelumnya dan
+            // radio baru bisa tampil dobel/berbayang.
+            optionGroup.clearCheck();
+            optionGroup.removeAllViews();
+            if (result == null) return;
+            infoTitle.setText(result.title.isEmpty() ? "(tanpa judul)" : result.title);
+            StringBuilder meta = new StringBuilder(result.platform);
+            if (!result.author.isEmpty()) meta.append(" \u2022 ").append(result.author);
+            if (result.durationSec > 0) {
+                meta.append(" \u2022 ").append(formatDuration(result.durationSec));
+            }
+            if (!result.note.isEmpty()) meta.append("\n").append(result.note);
+            infoMeta.setText(meta.toString());
+            for (int i = 0; i < result.options.size(); i++) {
+                RadioButton radio = new RadioButton(this);
+                radio.setId(1000 + i);
+                radio.setText(result.options.get(i).label);
+                radio.setTextColor(COLOR_TEXT);
+                radio.setTextSize(15);
+                radio.setPadding(dp(4), dp(8), dp(4), dp(8));
+                radio.setBackgroundColor(Color.TRANSPARENT);
+                optionGroup.addView(radio);
+            }
+            if (!result.options.isEmpty()) optionGroup.check(1000);
+        } finally {
+            rebuildingOptions = false;
         }
-        if (!result.note.isEmpty()) meta.append("\n").append(result.note);
-        infoMeta.setText(meta.toString());
-        if (manager.thumbnailBitmap != null) {
-            thumbnailView.setImageBitmap(manager.thumbnailBitmap);
+        showOptionThumbnail(result, 0);
+        infoCard.requestLayout();
+        infoCard.invalidate();
+    }
+
+    /**
+     * Thumbnail mengikuti opsi terpilih (carousel: tiap foto punya
+     * thumbnail sendiri dari respons FastDL/InDown/Cobalt). Dimuat di
+     * thread latar + cache; hasil basi (pilihan sudah pindah) dibuang.
+     */
+    private void showOptionThumbnail(final Models.ScrapeResult result,
+                                     int index) {
+        if (result == null || index < 0 || index >= result.options.size()) {
+            if (manager.thumbnailBitmap != null) {
+                thumbnailView.setImageBitmap(manager.thumbnailBitmap);
+                thumbnailView.setVisibility(View.VISIBLE);
+            } else {
+                thumbnailView.setVisibility(View.GONE);
+            }
+            return;
+        }
+        final String thumbUrl = result.options.get(index).thumbnailUrl;
+        if (thumbUrl == null || thumbUrl.isEmpty()) {
+            if (manager.thumbnailBitmap != null) {
+                thumbnailView.setImageBitmap(manager.thumbnailBitmap);
+                thumbnailView.setVisibility(View.VISIBLE);
+            } else {
+                thumbnailView.setVisibility(View.GONE);
+            }
+            return;
+        }
+        Bitmap cached = thumbCache.get(thumbUrl);
+        if (cached != null) {
+            thumbnailView.setImageBitmap(cached);
             thumbnailView.setVisibility(View.VISIBLE);
-        } else {
-            thumbnailView.setVisibility(View.GONE);
+            return;
         }
-        for (int i = 0; i < result.options.size(); i++) {
-            RadioButton radio = new RadioButton(this);
-            radio.setId(1000 + i);
-            radio.setText(result.options.get(i).label);
-            radio.setTextColor(COLOR_TEXT);
-            radio.setTextSize(15);
-            radio.setPadding(dp(4), dp(8), dp(4), dp(8));
-            optionGroup.addView(radio);
-            if (i == 0) radio.setChecked(true);
-        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    byte[] bytes = new Http().getBytes(thumbUrl, null);
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inSampleSize = 2;
+                    final Bitmap bitmap = BitmapFactory.decodeByteArray(
+                            bytes, 0, bytes.length, options);
+                    if (bitmap == null) return;
+                    thumbnailView.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            thumbCache.put(thumbUrl, bitmap);
+                            // Hanya tampilkan kalau pilihan belum pindah.
+                            int checkedId = optionGroup.getCheckedRadioButtonId();
+                            int current = checkedId >= 1000
+                                    ? checkedId - 1000 : 0;
+                            Models.ScrapeResult now = manager.result;
+                            if (now == result && current >= 0
+                                    && current < now.options.size()
+                                    && thumbUrl.equals(
+                                            now.options.get(current).thumbnailUrl)) {
+                                thumbnailView.setImageBitmap(bitmap);
+                                thumbnailView.setVisibility(View.VISIBLE);
+                            }
+                        }
+                    });
+                } catch (Exception ignored) {
+                }
+            }
+        }).start();
     }
 
     private static String formatDuration(long seconds) {
@@ -391,7 +504,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private View buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(COLOR_BG);
+        scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
+        root.setBackgroundColor(COLOR_BG);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(28), dp(20), dp(28));
         scroll.addView(root);
@@ -488,6 +603,15 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         infoCard.addView(infoMeta);
         optionGroup = new RadioGroup(this);
         optionGroup.setOrientation(RadioGroup.VERTICAL);
+        optionGroup.setOnCheckedChangeListener(
+                new RadioGroup.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(RadioGroup group, int checkedId) {
+                        if (rebuildingOptions) return;
+                        int index = checkedId >= 1000 ? checkedId - 1000 : 0;
+                        showOptionThumbnail(manager.result, index);
+                    }
+                });
         infoCard.addView(optionGroup);
         root.addView(infoCard, cardParams);
 
@@ -501,6 +625,18 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         LinearLayout.LayoutParams downloadParams = matchWrap();
         downloadParams.topMargin = dp(16);
         root.addView(downloadButton, downloadParams);
+
+        downloadAllButton = button("Unduh semua foto", false);
+        downloadAllButton.setVisibility(View.GONE);
+        downloadAllButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onDownloadAllClicked();
+            }
+        });
+        LinearLayout.LayoutParams downloadAllParams = matchWrap();
+        downloadAllParams.topMargin = dp(8);
+        root.addView(downloadAllButton, downloadAllParams);
 
         cancelButton = button("Batalkan download", false);
         cancelButton.setOnClickListener(new View.OnClickListener() {
@@ -571,7 +707,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.addView(historyContainer, historyParams);
 
         TextView footer = text(
-                "NataScrape v1.1.0 \u2022 tanpa iklan, tanpa login, tanpa tracking. "
+                "NataScrape v1.1.4 \u2022 tanpa iklan, tanpa login, tanpa tracking. "
                         + "Scraper bisa patah kalau platform mengubah halamannya; "
                         + "kalau error, salin log dan laporkan.",
                 12, COLOR_MUTED);

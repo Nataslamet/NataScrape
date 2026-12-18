@@ -53,6 +53,16 @@ public final class Scrapers {
     public static Models.ScrapeResult scrape(String url,
                                               boolean thirdPartyEnabled)
             throws Models.ScrapeException {
+        Models.ScrapeResult result = scrapeInternal(url, thirdPartyEnabled);
+        // Carousel/slide dari jalur mana pun: tempel ukuran foto yang
+        // terdeteksi dari header ke label (sekali saja, dijaga di sana).
+        ThirdParty.enrichImageOptions(result);
+        return result;
+    }
+
+    private static Models.ScrapeResult scrapeInternal(String url,
+                                              boolean thirdPartyEnabled)
+            throws Models.ScrapeException {
         String host = hostOf(url);
         try {
             if (host.endsWith("tiktok.com")) {

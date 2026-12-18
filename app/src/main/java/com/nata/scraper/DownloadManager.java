@@ -123,9 +123,14 @@ public final class DownloadManager {
                             result = scraped;
                             thumbnailBitmap = thumb;
                             lastLog = scraped.logText();
+                            int photoCount = scraped.imageOptions().size();
                             statusText = "Ditemukan " + scraped.options.size()
                                     + " pilihan dari " + scraped.platform
-                                    + ". Pilih format lalu tekan Download.";
+                                    + (photoCount >= 2
+                                    ? ". Pilih satu foto, atau tekan "
+                                    + "\u201cUnduh semua foto (" + photoCount
+                                    + ")\u201d."
+                                    : ". Pilih format lalu tekan Download.");
                             notifyListeners();
                         }
                     });
@@ -162,6 +167,11 @@ public final class DownloadManager {
 
     // ------------------------------------------------------------ download
 
+    /** Penerima progres satu file; persen -1 = tidak diketahui. */
+    private interface ProgressSink {
+        void onProgress(int percent, String detail);
+    }
+
     public void startDownload(final Models.ScrapeResult scraped,
                               final Models.MediaOption option) {
         if (isBusy() || scraped == null || option == null) return;
@@ -172,43 +182,21 @@ public final class DownloadManager {
         messageText = "";
         messageIsError = false;
         downloadingTitle = scraped.title.isEmpty() ? scraped.platform : scraped.title;
-        statusText = "Mengunduh dari " + scraped.platform + "…";
+        statusText = "Mengunduh dari " + scraped.platform + "\u2026";
         notifyListeners();
         startService();
         executor.execute(new Runnable() {
             @Override
             public void run() {
-                File temp = null;
                 try {
-                    File dir = tempDir();
-                    String baseName = MediaSaver.sanitizeTitle(scraped.title);
-                    temp = new File(dir, baseName + "." + option.ext);
-                    String finalExt = option.ext;
-                    if (option.hls) {
-                        String suggested = Hls.download(new Http(), option.url,
-                                option.referer, temp, new Hls.Progress() {
-                                    @Override
-                                    public boolean onProgress(long done, long total,
-                                                              String stage) {
-                                        updateProgress(-1, stage + " • "
-                                                + formatBytes(done));
-                                        return !cancelled;
-                                    }
-                                });
-                        if (suggested != null && !suggested.equals(option.ext)) {
-                            finalExt = suggested;
-                            File renamed = new File(dir, baseName + "." + finalExt);
-                            if (temp.renameTo(renamed)) temp = renamed;
-                        }
-                    } else {
-                        downloadDirect(scraped, option, temp);
-                    }
-                    if (cancelled) throw new IOException("Dibatalkan");
-                    if (temp.length() == 0) {
-                        throw new IOException("File hasil unduhan kosong");
-                    }
-                    final MediaSaver.Result saved =
-                            MediaSaver.save(context, temp, option.kind);
+                    final MediaSaver.Result saved = downloadOne(scraped, option,
+                            MediaSaver.sanitizeTitle(scraped.title),
+                            new ProgressSink() {
+                                @Override
+                                public void onProgress(int percent, String detail) {
+                                    updateProgress(percent, detail);
+                                }
+                            });
                     historyStore.add(new HistoryStore.Entry(
                             scraped.title.isEmpty() ? saved.fileName : scraped.title,
                             scraped.platform, option.label,
@@ -228,34 +216,188 @@ public final class DownloadManager {
                         }
                     });
                 } catch (final Exception e) {
-                    final boolean wasCancelled = cancelled
-                            || "Dibatalkan".equals(e.getMessage());
-                    post(new Runnable() {
-                        @Override
-                        public void run() {
-                            downloading = false;
-                            progressPercent = -1;
-                            progressDetail = "";
-                            statusText = "";
-                            messageText = wasCancelled
-                                    ? "Download dibatalkan."
-                                    : "Download gagal: " + e.getMessage()
-                                    + " Link media mungkin sudah kedaluwarsa; "
-                                    + "analisis ulang lalu coba lagi.";
-                            messageIsError = !wasCancelled;
-                            notifyListeners();
-                            stopService();
-                        }
-                    });
-                } finally {
-                    if (temp != null && temp.exists()) temp.delete();
+                    finishDownloadError(e);
                 }
             }
         });
     }
 
+    /**
+     * Unduh semua foto carousel/slide berurutan (Pictures/NataScrape,
+     * nama judul_1.jpg, judul_2.jpg, dst). Satu foto gagal tidak
+     * menghentikan sisanya; batal menghentikan semuanya. Ringkasan
+     * sukses/gagal ditampilkan di akhir.
+     */
+    public void startDownloadAll(final Models.ScrapeResult scraped) {
+        if (isBusy() || scraped == null) return;
+        final List<Models.MediaOption> images = scraped.imageOptions();
+        if (images.size() < 2) return;
+        downloading = true;
+        cancelled = false;
+        progressPercent = 0;
+        progressDetail = "";
+        messageText = "";
+        messageIsError = false;
+        downloadingTitle = scraped.title.isEmpty() ? scraped.platform : scraped.title;
+        statusText = "Mengunduh " + images.size() + " foto dari "
+                + scraped.platform + "\u2026";
+        notifyListeners();
+        startService();
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                String base = MediaSaver.sanitizeTitle(scraped.title);
+                int ok = 0;
+                int failed = 0;
+                String lastLocation = "";
+                for (int i = 0; i < images.size(); i++) {
+                    if (cancelled) break;
+                    final Models.MediaOption option = images.get(i);
+                    final int index = i;
+                    final int total = images.size();
+                    updateProgress(index * 100 / total,
+                            "Foto " + (index + 1) + " dari " + total);
+                    try {
+                        MediaSaver.Result saved = downloadOne(scraped, option,
+                                base + "_" + (index + 1), new ProgressSink() {
+                                    @Override
+                                    public void onProgress(int percent,
+                                                           String detail) {
+                                        int overall = percent >= 0
+                                                ? (index * 100 + percent) / total
+                                                : index * 100 / total;
+                                        updateProgress(overall,
+                                                "Foto " + (index + 1)
+                                                        + " dari " + total
+                                                        + (detail.isEmpty() ? ""
+                                                        : " \u2022 " + detail));
+                                    }
+                                });
+                        ok++;
+                        lastLocation = saved.location;
+                        historyStore.add(new HistoryStore.Entry(
+                                scraped.title.isEmpty() ? saved.fileName
+                                        : scraped.title,
+                                scraped.platform, option.label,
+                                System.currentTimeMillis(), saved.location,
+                                saved.uri.toString(), saved.mime));
+                    } catch (Exception e) {
+                        if (cancelled || "Dibatalkan".equals(e.getMessage())) {
+                            break;
+                        }
+                        failed++;
+                        scraped.log.add("Unduh semua: " + option.label
+                                + " gagal: " + e.getMessage());
+                    }
+                }
+                final int okCount = ok;
+                final int failCount = failed;
+                final boolean wasCancelled = cancelled;
+                final String location = lastLocation;
+                final String logText = scraped.logText();
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        downloading = false;
+                        progressPercent = wasCancelled ? -1 : 100;
+                        progressDetail = "";
+                        lastLog = logText;
+                        if (wasCancelled) {
+                            statusText = "";
+                            messageText = "Download dibatalkan. " + okCount
+                                    + " foto sudah tersimpan.";
+                            messageIsError = false;
+                        } else if (failCount == 0) {
+                            statusText = "Selesai. " + okCount
+                                    + " foto tersimpan di Pictures/NataScrape.";
+                            messageText = "";
+                            messageIsError = false;
+                        } else {
+                            statusText = okCount > 0
+                                    ? "Selesai sebagian. " + okCount + " foto "
+                                    + "tersimpan di Pictures/NataScrape."
+                                    : "";
+                            messageText = failCount + " dari " + images.size()
+                                    + " foto gagal diunduh. Analisis ulang "
+                                    + "lalu coba lagi, atau salin log.";
+                            messageIsError = true;
+                        }
+                        historyVersion++;
+                        notifyListeners();
+                        stopService();
+                        if (!wasCancelled && okCount > 0) {
+                            notifyDone("Download selesai",
+                                    okCount + " foto di Pictures/NataScrape");
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void finishDownloadError(final Exception e) {
+        final boolean wasCancelled = cancelled
+                || "Dibatalkan".equals(e.getMessage());
+        post(new Runnable() {
+            @Override
+            public void run() {
+                downloading = false;
+                progressPercent = -1;
+                progressDetail = "";
+                statusText = "";
+                messageText = wasCancelled
+                        ? "Download dibatalkan."
+                        : "Download gagal: " + e.getMessage()
+                        + " Link media mungkin sudah kedaluwarsa; "
+                        + "analisis ulang lalu coba lagi.";
+                messageIsError = !wasCancelled;
+                notifyListeners();
+                stopService();
+            }
+        });
+    }
+
+    /** Unduh satu opsi ke file sementara lalu simpan via MediaSaver. */
+    private MediaSaver.Result downloadOne(Models.ScrapeResult scraped,
+                                          Models.MediaOption option,
+                                          String baseName,
+                                          final ProgressSink sink)
+            throws Exception {
+        File temp = null;
+        try {
+            File dir = tempDir();
+            temp = new File(dir, baseName + "." + option.ext);
+            if (option.hls) {
+                String suggested = Hls.download(new Http(), option.url,
+                        option.referer, temp, new Hls.Progress() {
+                            @Override
+                            public boolean onProgress(long done, long total,
+                                                      String stage) {
+                                sink.onProgress(-1, stage + " \u2022 "
+                                        + formatBytes(done));
+                                return !cancelled;
+                            }
+                        });
+                if (suggested != null && !suggested.equals(option.ext)) {
+                    File renamed = new File(dir, baseName + "." + suggested);
+                    if (temp.renameTo(renamed)) temp = renamed;
+                }
+            } else {
+                downloadDirect(scraped, option, temp, sink);
+            }
+            if (cancelled) throw new IOException("Dibatalkan");
+            if (temp.length() == 0) {
+                throw new IOException("File hasil unduhan kosong");
+            }
+            return MediaSaver.save(context, temp, option.kind);
+        } finally {
+            if (temp != null && temp.exists()) temp.delete();
+        }
+    }
+
     private void downloadDirect(final Models.ScrapeResult scraped,
-                                Models.MediaOption option, File dest)
+                                Models.MediaOption option, File dest,
+                                ProgressSink sink)
             throws IOException {
         Http http = new Http();
         // UA + cookie sesi analisis ikut: CDN TikTok 403 tanpa cookie.
@@ -292,12 +434,12 @@ public final class DownloadManager {
                         int percent = total > 0 ? (int) (done * 100 / total) : -1;
                         String detail = formatBytes(done)
                                 + (total > 0 ? " / " + formatBytes(total) : "");
-                        updateProgress(percent, detail);
+                        sink.onProgress(percent, detail);
                     }
                 }
                 out.flush();
             }
-            updateProgress(100, formatBytes(done));
+            sink.onProgress(100, formatBytes(done));
         } finally {
             activeConnection = null;
             conn.disconnect();

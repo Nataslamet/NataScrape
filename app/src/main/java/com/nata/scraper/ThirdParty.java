@@ -254,17 +254,21 @@ public final class ThirdParty {
                 "Audio MP3 • musik latar (dari TikWM)",
                 Models.Kind.AUDIO, "mp3", "https://www.tikwm.com/");
         JSONArray images = data.optJSONArray("images");
+        // (diperkaya ukuran di bawah setelah opsi foto terkumpul)
         if (images != null) {
             for (int i = 0; i < images.length(); i++) {
                 String img = images.optString(i);
                 if (!img.isEmpty() && seen.add(img)) {
-                    result.options.add(new Models.MediaOption(
+                    Models.MediaOption option = new Models.MediaOption(
                             "Foto " + (i + 1) + " (dari TikWM)", img,
                             Models.Kind.IMAGE, "jpg", false,
-                            "https://www.tikwm.com/"));
+                            "https://www.tikwm.com/");
+                    option.thumbnailUrl = img;
+                    result.options.add(option);
                 }
             }
         }
+        enrichImageOptions(result);
         return result;
     }
 
@@ -344,9 +348,15 @@ public final class ThirdParty {
             throw new IllegalStateException(label + " status " + status
                     + ": " + snippet(data.isEmpty() ? resp.body : data));
         }
+        // Carousel: respons berisi satu <img> per foto (terbukti VM
+        // 18 Des 2026: post 6 foto = 6 img unik berurutan, sejajar
+        // dengan 6 tautan Download Image). Pasangkan per indeks supaya
+        // thumbnail berganti mengikuti foto yang dipilih.
+        List<String> thumbs = new ArrayList<>();
         Matcher thumb = Pattern.compile(
                 "<img[^>]+src=\"([^\"]+)\"").matcher(data);
-        if (thumb.find()) result.thumbnail = unescapeHtml(thumb.group(1));
+        while (thumb.find()) thumbs.add(unescapeHtml(thumb.group(1)));
+        if (!thumbs.isEmpty()) result.thumbnail = thumbs.get(0);
         Set<String> seen = new HashSet<>();
         Matcher links = Pattern.compile(
                 "<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>",
@@ -367,11 +377,16 @@ public final class ThirdParty {
             } else if (text.contains("image") || text.contains("photo")
                     || text.contains("thumbnail")) {
                 imageNo++;
-                result.options.add(new Models.MediaOption(
+                Models.MediaOption option = new Models.MediaOption(
                         (text.contains("thumbnail") ? "Thumbnail"
                                 : "Foto " + imageNo)
                                 + " (dari " + label + ")",
-                        href, Models.Kind.IMAGE, "jpg", false, home));
+                        href, Models.Kind.IMAGE, "jpg", false, home);
+                if (!text.contains("thumbnail")
+                        && imageNo - 1 < thumbs.size()) {
+                    option.thumbnailUrl = thumbs.get(imageNo - 1);
+                }
+                result.options.add(option);
             }
         }
         if (result.options.isEmpty()) {
@@ -381,6 +396,7 @@ public final class ThirdParty {
         }
         result.note = "Hasil via server pihak ketiga (" + label + " "
                 + host + ") \u2014 link dikirim ke server mereka.";
+        enrichImageOptions(result);
         return result;
     }
 
@@ -420,13 +436,15 @@ public final class ThirdParty {
                     if (result.thumbnail.isEmpty()) {
                         result.thumbnail = item.optString("thumb");
                     }
-                    result.options.add(new Models.MediaOption(
+                    Models.MediaOption option = new Models.MediaOption(
                             (photo ? "Foto " : "Video MP4 ")
                                     + (picker.length() > 1 ? (i + 1) + " " : "")
                                     + "(dari Cobalt publik)",
                             item.optString("url"),
                             photo ? Models.Kind.IMAGE : Models.Kind.VIDEO,
-                            photo ? "jpg" : "mp4", false, null));
+                            photo ? "jpg" : "mp4", false, null);
+                    option.thumbnailUrl = item.optString("thumb");
+                    result.options.add(option);
                 }
             }
         } else if (("redirect".equals(status) || "tunnel".equals(status))
@@ -446,6 +464,7 @@ public final class ThirdParty {
         }
         result.note = "Hasil via server pihak ketiga (Cobalt publik "
                 + "co.otomir23.me) — link dikirim ke server mereka.";
+        enrichImageOptions(result);
         return result;
     }
 
@@ -537,14 +556,47 @@ public final class ThirdParty {
         if (photos != null) {
             for (int i = 0; i < photos.length(); i++) {
                 JSONObject photo = photos.optJSONObject(i);
-                if (photo != null) {
-                    addOption(result, seen, photo.optString("url"),
+                if (photo != null && !photo.optString("url").isEmpty()
+                        && seen.add(photo.optString("url"))) {
+                    Models.MediaOption option = new Models.MediaOption(
                             "Foto " + (i + 1) + " (dari FxTwitter)",
-                            Models.Kind.IMAGE, "jpg", "https://x.com/");
+                            photo.optString("url"),
+                            Models.Kind.IMAGE, "jpg", false, "https://x.com/");
+                    option.thumbnailUrl = photo.optString("url");
+                    result.options.add(option);
                 }
             }
         }
+        enrichImageOptions(result);
         return result;
+    }
+
+    /**
+     * Untuk hasil multi-foto: deteksi ukuran tiap foto dari header
+     * (Range 0-0, tanpa mengunduh isi) lalu tempel ke label, mis.
+     * "Foto 1 (dari FastDL) \u2022 1.1 MB". Layanan carousel tidak
+     * mencantumkan ukuran di responsnya; yang tidak terdeteksi
+     * dibiarkan tanpa angka (jujur, bukan karangan).
+     */
+    static void enrichImageOptions(Models.ScrapeResult result) {
+        List<Models.MediaOption> images = result.imageOptions();
+        if (images.size() < 2) return;
+        Http http = new Http();
+        int known = 0;
+        int attempts = 0;
+        for (Models.MediaOption option : images) {
+            if (attempts >= 20) break;
+            if (option.sizeBytes > 0) { known++; continue; }
+            attempts++;
+            long size = http.probeSize(option.url, option.referer);
+            if (size > 0) {
+                option.sizeBytes = size;
+                option.label = option.label + " \u2022 " + sizeLabel(size);
+                known++;
+            }
+        }
+        result.addLog("Ukuran foto terdeteksi untuk " + known
+                + " dari " + images.size() + " foto");
     }
 
     private static void addOption(Models.ScrapeResult result, Set<String> seen,

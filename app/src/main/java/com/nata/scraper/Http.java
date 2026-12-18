@@ -121,6 +121,54 @@ public final class Http {
         }
     }
 
+    /**
+     * Ukuran file dari header saja (GET Range 0-0, body tidak dibaca).
+     * -1 kalau server tidak memberi tahu. Untuk label foto carousel:
+     * FastDL/InDown tidak mencantumkan ukuran di responsnya, tapi CDN
+     * mereka menjawab 206 + Content-Range berisi total (terbukti VM
+     * 18 Des 2026 untuk post carousel 6 foto).
+     */
+    public long probeSize(String url, String referer) {
+        String current = url;
+        try {
+            for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+                HttpURLConnection conn = open(current, UA_MOBILE, referer, false);
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                conn.setRequestProperty("Range", "bytes=0-0");
+                conn.setInstanceFollowRedirects(false);
+                int status = conn.getResponseCode();
+                if (status == 301 || status == 302 || status == 303
+                        || status == 307 || status == 308) {
+                    String location = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (location == null || location.isEmpty()) return -1;
+                    current = new URL(new URL(current), location).toString();
+                    continue;
+                }
+                long size = -1;
+                String range = conn.getHeaderField("Content-Range");
+                if (range != null) {
+                    int slash = range.lastIndexOf('/');
+                    if (slash >= 0) {
+                        try {
+                            size = Long.parseLong(
+                                    range.substring(slash + 1).trim());
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                }
+                if (size <= 0 && status == 200) {
+                    size = conn.getContentLengthLong();
+                }
+                conn.disconnect();
+                return size > 0 ? size : -1;
+            }
+        } catch (Exception ignored) {
+        }
+        return -1;
+    }
+
     /** Cookie jar sebagai header Cookie (untuk dibawa ke unduhan media). */
     public String cookieHeader() {
         StringBuilder sb = new StringBuilder();

@@ -12,7 +12,7 @@ public final class Models {
     public enum Kind { VIDEO, AUDIO, IMAGE }
 
     public static final class MediaOption {
-        public final String label;
+        public String label;
         public final String url;
         public final Kind kind;
         /** Ekstensi file tujuan tanpa titik, mis. mp4/mp3/jpg/ts. */
@@ -23,6 +23,10 @@ public final class Models {
         public final String userAgent;
         /** Cookie sesi analisis; CDN TikTok menolak unduhan tanpa ini (403). */
         public final String cookie;
+        /** Thumbnail khusus opsi ini (carousel); kosong = pakai thumbnail hasil. */
+        public String thumbnailUrl = "";
+        /** Ukuran file terdeteksi dari header, -1 = tidak diketahui. */
+        public long sizeBytes = -1;
 
         public MediaOption(String label, String url, Kind kind, String ext,
                            boolean hls, String referer) {
@@ -58,6 +62,21 @@ public final class Models {
         public ScrapeResult(String platform, String sourceUrl) {
             this.platform = platform;
             this.sourceUrl = sourceUrl;
+        }
+
+        /**
+         * Opsi foto carousel/slide untuk tombol unduh semua.
+         * Opsi "Thumbnail" sengaja dikecualikan (itu cover, bukan isi post).
+         */
+        public List<MediaOption> imageOptions() {
+            List<MediaOption> images = new ArrayList<>();
+            for (MediaOption option : options) {
+                if (option.kind == Kind.IMAGE
+                        && !option.label.startsWith("Thumbnail")) {
+                    images.add(option);
+                }
+            }
+            return images;
         }
 
         public void addLog(String line) {
