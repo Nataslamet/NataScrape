@@ -85,7 +85,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private TextView updateText;
     private Button updateDownloadButton;
     private Button checkUpdateButton;
+    private ProgressBar updateProgress;
+    private Button updateCancelButton;
+    private Button updateBrowserButton;
     private String updateUrl = "";
+    private String updateVersion = "";
+    private java.io.File pendingUpdateApk;
+    private boolean awaitingInstallPermission = false;
     private LinearLayout infoCard;
     private ImageView thumbnailView;
     private TextView infoTitle;
@@ -128,6 +134,15 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         manager.addListener(this);
         autoFillFromClipboard();
         refresh();
+        // Balik dari pengaturan izin install: kalau APK update
+        // sudah terunduh dan izinnya sekarang diberikan, langsung
+        // buka installer-nya.
+        if (awaitingInstallPermission && pendingUpdateApk != null
+                && pendingUpdateApk.isFile()
+                && UpdateInstaller.canInstall(this)) {
+            awaitingInstallPermission = false;
+            launchUpdateInstaller();
+        }
     }
 
     @Override
@@ -478,9 +493,21 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 }
                 if (newer) {
                     updateUrl = downloadUrl;
-                    updateText.setText(message);
+                    updateVersion = latestVersion;
+                    updateText.setText(message
+                            + " Pencet Unduh update, APK-nya diunduh "
+                            + "di dalam aplikasi lalu installer Android "
+                            + "dibuka. Play Protect mungkin minta scan "
+                            + "manual, itu normal untuk APK di luar "
+                            + "Play Store.");
                     updateText.setVisibility(View.VISIBLE);
+                    updateDownloadButton.setText("Unduh update");
+                    updateDownloadButton.setEnabled(
+                            !UpdateInstaller.isRunning());
                     updateDownloadButton.setVisibility(View.VISIBLE);
+                    if (updateBrowserButton != null) {
+                        updateBrowserButton.setVisibility(View.GONE);
+                    }
                     toast(message + " Lihat Pengaturan \u2192 Tentang.");
                 } else if (manual) {
                     // Hasil akhir selalu kelihatan, bukan cuma toast
@@ -495,6 +522,140 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 // tapi timeout-nya pendek jadi tidak stuck di belakang.
             }
         });
+    }
+
+    /** Unduh APK update di dalam aplikasi, lalu buka installer. */
+    private void onUpdateDownloadClicked() {
+        if (pendingUpdateApk != null && pendingUpdateApk.isFile()
+                && !UpdateInstaller.isRunning()) {
+            // APK sudah terunduh (mis. izin baru diberikan):
+            // langsung install, tidak unduh ulang.
+            launchUpdateInstaller();
+            return;
+        }
+        if (updateUrl.isEmpty()) {
+            toast("Cek update dulu ya.");
+            return;
+        }
+        if (UpdateInstaller.isRunning()) return;
+        updateDownloadButton.setEnabled(false);
+        updateDownloadButton.setText("Mengunduh update\u2026");
+        if (updateProgress != null) {
+            updateProgress.setProgress(0);
+            updateProgress.setVisibility(View.VISIBLE);
+        }
+        if (updateCancelButton != null) {
+            updateCancelButton.setVisibility(View.VISIBLE);
+        }
+        if (updateBrowserButton != null) {
+            updateBrowserButton.setVisibility(View.GONE);
+        }
+        updateText.setText("Mengunduh NataScrape v" + updateVersion
+                + " dari GitHub\u2026");
+        updateText.setVisibility(View.VISIBLE);
+        UpdateInstaller.download(this, updateUrl, updateVersion,
+                new UpdateInstaller.Callback() {
+                    @Override
+                    public void onProgress(long downloaded, long total) {
+                        if (updateProgress != null && total > 0) {
+                            updateProgress.setProgress((int) Math.min(
+                                    100, downloaded * 100 / total));
+                        }
+                        updateText.setText("Mengunduh update\u2026 "
+                                + formatBytes(downloaded)
+                                + (total > 0
+                                        ? " / " + formatBytes(total)
+                                        : ""));
+                    }
+
+                    @Override
+                    public void onDownloaded(java.io.File apkFile) {
+                        pendingUpdateApk = apkFile;
+                        finishUpdateDownloadUi();
+                        updateText.setText("Update v" + updateVersion
+                                + " terunduh (" + formatBytes(
+                                        apkFile.length())
+                                + "). Membuka installer Android\u2026 "
+                                + "Play Protect mungkin minta scan "
+                                + "manual, itu normal.");
+                        launchUpdateInstaller();
+                    }
+
+                    @Override
+                    public void onError(String message,
+                                        boolean cancelled) {
+                        finishUpdateDownloadUi();
+                        updateText.setText(message + (cancelled
+                                ? ""
+                                : " Pencet Unduh update untuk coba lagi,"
+                                        + " atau unduh lewat browser."));
+                        updateDownloadButton.setText("Unduh update");
+                        if (!cancelled && updateBrowserButton != null) {
+                            updateBrowserButton.setVisibility(View.VISIBLE);
+                        }
+                        toast(message);
+                    }
+                });
+    }
+
+    private void finishUpdateDownloadUi() {
+        if (updateProgress != null) {
+            updateProgress.setVisibility(View.GONE);
+        }
+        if (updateCancelButton != null) {
+            updateCancelButton.setVisibility(View.GONE);
+        }
+        updateDownloadButton.setEnabled(true);
+        updateDownloadButton.setText(pendingUpdateApk != null
+                && pendingUpdateApk.isFile()
+                ? "Install update" : "Unduh update");
+    }
+
+    private void launchUpdateInstaller() {
+        if (pendingUpdateApk == null || !pendingUpdateApk.isFile()) {
+            toast("File update belum terunduh.");
+            return;
+        }
+        if (!UpdateInstaller.canInstall(this)) {
+            awaitingInstallPermission = true;
+            updateText.setText("NataScrape belum diizinkan install "
+                    + "aplikasi. Aktifkan \"Izinkan dari sumber ini\" "
+                    + "untuk NataScrape di pengaturan yang terbuka, "
+                    + "lalu kembali ke sini: installer update akan "
+                    + "dibuka otomatis.");
+            updateText.setVisibility(View.VISIBLE);
+            toast("Izinkan install aplikasi untuk NataScrape dulu ya.");
+            try {
+                startActivity(UpdateInstaller
+                        .unknownSourcesIntent(this));
+            } catch (Exception e) {
+                awaitingInstallPermission = false;
+                toast("Pengaturan izin install tidak bisa dibuka. "
+                        + "Aktifkan manual di Pengaturan HP \u2192 "
+                        + "Aplikasi \u2192 NataScrape \u2192 Install "
+                        + "aplikasi tidak dikenal.");
+            }
+            return;
+        }
+        try {
+            startActivity(UpdateInstaller
+                    .installIntent(pendingUpdateApk));
+        } catch (Exception e) {
+            updateText.setText("Installer Android tidak bisa dibuka ("
+                    + e.getMessage() + "). Coba unduh lewat browser.");
+            if (updateBrowserButton != null) {
+                updateBrowserButton.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) {
+            return String.format(Locale.US, "%.0f KB", bytes / 1024.0);
+        }
+        return String.format(Locale.US, "%.2f MB",
+                bytes / (1024.0 * 1024.0));
     }
 
     private void onDownloadClicked() {
@@ -565,7 +726,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         // Umpan balik jelas tombol Analisis: teks berubah + spinner
         // kecil selama analisis, nonaktif, kembali normal sesudahnya.
         analyzeButton.setText(manager.analyzing
-                ? "Menganalisis\u2026" : "\u2B07 Analisis");
+                ? "Menganalisis\u2026" : "Analisis");
         analyzeSpinner.setVisibility(
                 manager.analyzing ? View.VISIBLE : View.GONE);
         pasteButton.setEnabled(!busy);
@@ -926,6 +1087,12 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         for (int i = 0; i < tabPages.length; i++) {
             tabPages[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
             navButtons[i].setTextColor(i == tab ? COLOR_ACCENT : COLOR_MUTED);
+            android.graphics.drawable.Drawable[] navDrawables =
+                    navButtons[i].getCompoundDrawables();
+            if (navDrawables[1] != null) {
+                navDrawables[1].setTint(
+                        i == tab ? COLOR_ACCENT : COLOR_MUTED);
+            }
             navButtons[i].setTypeface(i == tab
                     ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
@@ -943,11 +1110,34 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         return scroll;
     }
 
-    private Button iconButton(String symbol, String description) {
-        Button button = button(symbol, false);
-        button.setTextSize(18);
+    /** Ikon vektor outline (drawable), ditint sesuai warna teks. */
+    private android.graphics.drawable.Drawable vectorIcon(int resId,
+                                                           int tint) {
+        android.graphics.drawable.Drawable icon =
+                getDrawable(resId).mutate();
+        int size = dp(20);
+        icon.setBounds(0, 0, size, size);
+        icon.setTint(tint);
+        return icon;
+    }
+
+    private void setButtonIcon(Button button, int resId, int tint,
+                               boolean onTop) {
+        android.graphics.drawable.Drawable icon = vectorIcon(resId, tint);
+        if (onTop) {
+            button.setCompoundDrawables(null, icon, null, null);
+        } else {
+            button.setCompoundDrawables(icon, null, null, null);
+        }
+        button.setCompoundDrawablePadding(dp(8));
+    }
+
+    private Button iconButton(int resId, String description) {
+        Button button = button("", false);
         button.setContentDescription(description);
-        button.setPadding(dp(12), dp(4), dp(12), dp(4));
+        button.setPadding(dp(12), dp(8), dp(12), dp(8));
+        setButtonIcon(button, resId, COLOR_TEXT, false);
+        button.setCompoundDrawablePadding(0);
         return button;
     }
 
@@ -959,7 +1149,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     }
 
     /** Kartu kategori Pengaturan ala Mori: ikon + judul + deskripsi. */
-    private LinearLayout settingsCard(LinearLayout parent, String symbol,
+    private LinearLayout settingsCard(LinearLayout parent, int iconRes,
                                       String title, String description) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -972,11 +1162,12 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView icon = text(symbol, 18, COLOR_ACCENT);
-        icon.setGravity(Gravity.CENTER);
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(vectorIcon(iconRes, COLOR_ACCENT));
         icon.setBackground(roundedBg(COLOR_ACCENT_DARK, false));
-        icon.setPadding(dp(10), dp(8), dp(10), dp(8));
-        header.addView(icon);
+        icon.setPadding(dp(10), dp(10), dp(10), dp(10));
+        header.addView(icon, new LinearLayout.LayoutParams(
+                dp(42), dp(42)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(12), 0, 0, 0);
@@ -1017,13 +1208,16 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setBackgroundColor(Color.parseColor("#14181F"));
         nav.setPadding(dp(8), dp(6), dp(8), dp(6));
-        String[] navLabels = {"\u2302\nBeranda", "\u21BA\nRiwayat",
-                "\u2699\nPengaturan"};
+        String[] navLabels = {"Beranda", "Riwayat", "Pengaturan"};
+        int[] navIcons = {R.drawable.ic_home, R.drawable.ic_history,
+                R.drawable.ic_settings};
         navButtons = new Button[navLabels.length];
         for (int i = 0; i < navLabels.length; i++) {
             final int tab = i;
             Button navButton = new Button(this);
             navButton.setText(navLabels[i]);
+            setButtonIcon(navButton, navIcons[i], COLOR_MUTED, true);
+            navButton.setCompoundDrawablePadding(dp(3));
             navButton.setTextSize(12);
             navButton.setAllCaps(false);
             navButton.setBackgroundColor(Color.TRANSPARENT);
@@ -1045,7 +1239,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        Button settingsButton = iconButton("\u2699", "Pengaturan");
+        Button settingsButton = iconButton(R.drawable.ic_settings, "Pengaturan");
         settingsButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showTab(2); }
         });
@@ -1053,7 +1247,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         TextView spacer = text("", 14, COLOR_MUTED);
         header.addView(spacer, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button historyButton = iconButton("\u21BA", "Riwayat");
+        Button historyButton = iconButton(R.drawable.ic_history, "Riwayat");
         historyButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showTab(1); }
         });
@@ -1096,7 +1290,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         urlInput.setBackgroundColor(Color.TRANSPARENT);
         inputRow.addView(urlInput, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button clearButton = iconButton("\u2715", "Hapus link");
+        Button clearButton = button("\u2715", false);
+        clearButton.setContentDescription("Hapus link");
+        clearButton.setPadding(dp(12), dp(4), dp(12), dp(4));
         clearButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 urlInput.setText("");
@@ -1110,14 +1306,16 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         buttonRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rowParams = matchWrap();
         rowParams.topMargin = dp(12);
-        pasteButton = button("\uD83D\uDCCB Tempel", false);
+        pasteButton = button("Tempel", false);
+        setButtonIcon(pasteButton, R.drawable.ic_paste, COLOR_TEXT, false);
         pasteButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 onPasteClicked();
             }
         });
-        analyzeButton = button("\u2B07 Analisis", true);
+        analyzeButton = button("Analisis", true);
+        setButtonIcon(analyzeButton, R.drawable.ic_download, Color.WHITE, false);
         analyzeButton.setTextSize(17);
         analyzeButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1437,7 +1635,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         subtitle.setPadding(0, dp(4), 0, dp(18));
         root.addView(subtitle);
 
-        LinearLayout general = settingsCard(root, "\u2699", "Umum",
+        LinearLayout general = settingsCard(root, R.drawable.ic_settings, "Umum",
                 "Server cadangan pihak ketiga");
         final Switch thirdPartySwitch = new Switch(this);
         thirdPartySwitch.setText("Server pihak ketiga (FastDL/InDown/TikWM/Cobalt/Threadster/Spotisaver/dll)"
@@ -1460,7 +1658,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 });
         general.addView(thirdPartySwitch, switchParams);
 
-        LinearLayout downloads = settingsCard(root, "\u2B07", "Unduhan",
+        LinearLayout downloads = settingsCard(root, R.drawable.ic_download, "Unduhan",
                 "Folder simpan hasil unduhan");
         LinearLayout folderRow = new LinearLayout(this);
         folderRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1494,7 +1692,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         updateFolderHint();
         downloads.addView(folderHint);
 
-        LinearLayout about = settingsCard(root, "\u24D8", "Tentang & Bantuan",
+        LinearLayout about = settingsCard(root, R.drawable.ic_info, "Tentang & Bantuan",
                 "Versi, kredit, GitHub & update");
         // Kredit pembuat + tautan GitHub. Versi diambil dari
         // PackageInfo supaya tidak pernah basi.
@@ -1522,6 +1720,40 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         updateDownloadButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                onUpdateDownloadClicked();
+            }
+        });
+        LinearLayout.LayoutParams updateParams = matchWrap();
+        updateParams.topMargin = dp(8);
+        about.addView(updateDownloadButton, updateParams);
+
+        updateProgress = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        updateProgress.setMax(100);
+        updateProgress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams updateProgressParams = matchWrap();
+        updateProgressParams.topMargin = dp(8);
+        about.addView(updateProgress, updateProgressParams);
+
+        updateCancelButton = button("Batalkan unduhan update", false);
+        updateCancelButton.setVisibility(View.GONE);
+        updateCancelButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                UpdateInstaller.cancel();
+                toast("Membatalkan unduhan update\u2026");
+            }
+        });
+        LinearLayout.LayoutParams updateCancelParams = matchWrap();
+        updateCancelParams.topMargin = dp(8);
+        about.addView(updateCancelButton, updateCancelParams);
+
+        // Cadangan bila unduhan di dalam aplikasi gagal.
+        updateBrowserButton = button("Unduh lewat browser", false);
+        updateBrowserButton.setVisibility(View.GONE);
+        updateBrowserButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW,
                             Uri.parse(updateUrl)));
@@ -1530,9 +1762,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 }
             }
         });
-        LinearLayout.LayoutParams updateParams = matchWrap();
-        updateParams.topMargin = dp(8);
-        about.addView(updateDownloadButton, updateParams);
+        LinearLayout.LayoutParams updateBrowserParams = matchWrap();
+        updateBrowserParams.topMargin = dp(8);
+        about.addView(updateBrowserButton, updateBrowserParams);
 
         checkUpdateButton = button("Cek update", false);
         checkUpdateButton.setOnClickListener(new View.OnClickListener() {
