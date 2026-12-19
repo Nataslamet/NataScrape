@@ -7,10 +7,12 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -19,18 +21,27 @@ import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.CompoundButton;
 import android.widget.TextView;
@@ -76,7 +87,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Button cancelButton;
     private Button shareButton;
     private Button previewButton;
+    private Button fullscreenButton;
     private VideoView previewView;
+    private Dialog fullscreenDialog;
+    private VideoView fullscreenView;
+    private final Handler previewHandler =
+            new Handler(Looper.getMainLooper());
+    private Runnable fullscreenTicker;
     private Button compress720Button;
     private Button compress480Button;
     private Button copyLogButton;
@@ -323,14 +340,50 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         return result.options.get(index);
     }
 
-    private void stopPreview() {
+    private void stopCardPreview() {
         if (previewView != null) {
             try { previewView.stopPlayback(); } catch (Exception ignored) { }
             previewView.setVisibility(View.GONE);
         }
     }
 
-    /** Preview opsi terpilih: video diputar, foto tampil besar. */
+    /** Berhenti bersih: preview kartu + dialog layar penuh. */
+    private void stopPreview() {
+        stopCardPreview();
+        if (fullscreenDialog != null && fullscreenDialog.isShowing()) {
+            fullscreenDialog.dismiss();
+        }
+    }
+
+    private static boolean canPreviewVideo(Models.MediaOption option) {
+        return option != null && option.kind == Models.Kind.VIDEO
+                && !option.hls && !option.isComposite()
+                && !option.extractAudio
+                && (option.postBody == null || option.postBody.isEmpty());
+    }
+
+    /** Header sesi analisis dibawa ke preview (CDN TikTok butuh cookie). */
+    private static java.util.Map<String, String> previewHeaders(
+            Models.MediaOption option) {
+        java.util.Map<String, String> headers = new HashMap<>();
+        if (option.referer != null && !option.referer.isEmpty()) {
+            headers.put("Referer", option.referer);
+        }
+        if (option.userAgent != null && !option.userAgent.isEmpty()) {
+            headers.put("User-Agent", option.userAgent);
+        }
+        if (option.cookie != null && !option.cookie.isEmpty()) {
+            headers.put("Cookie", option.cookie);
+        }
+        return headers;
+    }
+
+    private void warnPreviewUnavailable() {
+        toast("Preview tidak tersedia untuk pilihan ini "
+                + "(HLS/komposit/audio). Unduhannya tetap bisa.");
+    }
+
+    /** Preview opsi terpilih: video diputar di kartu, foto layar penuh. */
     private void onPreviewClicked() {
         Models.MediaOption option = selectedOption();
         if (option == null) { toast("Analisis link-nya dulu ya."); return; }
@@ -338,29 +391,41 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             showPhotoPreview(option);
             return;
         }
-        if (option.kind != Models.Kind.VIDEO || option.hls
-                || option.isComposite() || option.extractAudio
-                || (option.postBody != null && !option.postBody.isEmpty())) {
-            toast("Preview tidak tersedia untuk pilihan ini "
-                    + "(HLS/komposit/audio). Unduhannya tetap bisa.");
+        if (!canPreviewVideo(option)) {
+            warnPreviewUnavailable();
             return;
         }
         try {
             stopPreview();
-            java.util.Map<String, String> headers = new HashMap<>();
-            if (option.referer != null && !option.referer.isEmpty()) {
-                headers.put("Referer", option.referer);
-            }
-            if (option.userAgent != null && !option.userAgent.isEmpty()) {
-                headers.put("User-Agent", option.userAgent);
-            }
-            if (option.cookie != null && !option.cookie.isEmpty()) {
-                headers.put("Cookie", option.cookie);
-            }
             previewView.setVisibility(View.VISIBLE);
             MediaController controller = new MediaController(this);
             controller.setAnchorView(previewView);
             previewView.setMediaController(controller);
+            previewView.setOnPreparedListener(
+                    new android.media.MediaPlayer.OnPreparedListener() {
+                        @Override
+                        public void onPrepared(android.media.MediaPlayer mp) {
+                            // Tinggi kartu mengikuti rasio video:
+                            // portrait jadi tinggi, landscape pendek.
+                            // Dibatasi 200-520dp supaya tetap wajar.
+                            int vw = mp.getVideoWidth();
+                            int vh = mp.getVideoHeight();
+                            int width = previewView.getWidth();
+                            if (width <= 0 && infoCard != null) {
+                                width = infoCard.getWidth() - dp(28);
+                            }
+                            if (vw > 0 && vh > 0 && width > 0) {
+                                int height = Math.round(
+                                        (float) width * vh / vw);
+                                height = Math.max(dp(200),
+                                        Math.min(dp(520), height));
+                                ViewGroup.LayoutParams params =
+                                        previewView.getLayoutParams();
+                                params.height = height;
+                                previewView.setLayoutParams(params);
+                            }
+                        }
+                    });
             previewView.setOnErrorListener(
                     new android.media.MediaPlayer.OnErrorListener() {
                         @Override
@@ -372,7 +437,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                             return true;
                         }
                     });
-            previewView.setVideoURI(Uri.parse(option.url), headers);
+            previewView.setVideoURI(Uri.parse(option.url),
+                    previewHeaders(option));
             previewView.requestFocus();
             previewView.start();
             toast("Memutar preview\u2026");
@@ -382,6 +448,206 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         }
     }
 
+    /** Tombol Layar penuh: video/foto memenuhi layar. */
+    private void onFullscreenClicked() {
+        Models.MediaOption option = selectedOption();
+        if (option == null) { toast("Analisis link-nya dulu ya."); return; }
+        if (option.kind == Models.Kind.IMAGE) {
+            showPhotoPreview(option);
+            return;
+        }
+        if (!canPreviewVideo(option)) {
+            warnPreviewUnavailable();
+            return;
+        }
+        showFullscreenVideo(option);
+    }
+
+    private void showFullscreenVideo(final Models.MediaOption option) {
+        stopPreview();
+        final Dialog dialog = new Dialog(this,
+                android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+
+        final VideoView video = new VideoView(this);
+        root.addView(video, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Kontrol bawah: Putar/Jeda + seek + waktu.
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.HORIZONTAL);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.setPadding(dp(12), dp(8), dp(12), dp(14));
+        controls.setBackgroundColor(Color.parseColor("#B3000000"));
+        final Button playButton = button("Jeda", false);
+        controls.addView(playButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        final SeekBar seekBar = new SeekBar(this);
+        seekBar.setMax(1000);
+        LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        seekParams.leftMargin = dp(8);
+        seekParams.rightMargin = dp(8);
+        controls.addView(seekBar, seekParams);
+        final TextView timeText = text("0:00 / 0:00", 13, Color.WHITE);
+        controls.addView(timeText);
+        FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        controlsParams.gravity = Gravity.BOTTOM;
+        root.addView(controls, controlsParams);
+
+        final Button closeButton = button("\u2715 Tutup", false);
+        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        closeParams.gravity = Gravity.TOP | Gravity.END;
+        closeParams.topMargin = dp(16);
+        closeParams.rightMargin = dp(16);
+        root.addView(closeButton, closeParams);
+
+        final boolean[] controlsVisible = {true};
+        View.OnClickListener toggleControls = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                controlsVisible[0] = !controlsVisible[0];
+                int visibility = controlsVisible[0]
+                        ? View.VISIBLE : View.GONE;
+                controls.setVisibility(visibility);
+                closeButton.setVisibility(visibility);
+            }
+        };
+        video.setOnClickListener(toggleControls);
+        root.setOnClickListener(toggleControls);
+        closeButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        playButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (video.isPlaying()) {
+                    video.pause();
+                    playButton.setText("Putar");
+                } else {
+                    video.start();
+                    playButton.setText("Jeda");
+                }
+            }
+        });
+        seekBar.setOnSeekBarChangeListener(
+                new SeekBar.OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(SeekBar bar, int progress,
+                                                  boolean fromUser) {
+                        if (!fromUser) return;
+                        int duration = video.getDuration();
+                        if (duration > 0) {
+                            video.seekTo(duration * progress / 1000);
+                        }
+                    }
+                    @Override public void onStartTrackingTouch(SeekBar bar) { }
+                    @Override public void onStopTrackingTouch(SeekBar bar) { }
+                });
+
+        final Runnable ticker = new Runnable() {
+            @Override public void run() {
+                if (!dialog.isShowing()) return;
+                int duration = video.getDuration();
+                int position = video.getCurrentPosition();
+                if (duration > 0) {
+                    seekBar.setProgress(position * 1000 / duration);
+                }
+                timeText.setText(formatDuration(position / 1000)
+                        + " / " + formatDuration(
+                                Math.max(0, duration) / 1000));
+                playButton.setText(video.isPlaying() ? "Jeda" : "Putar");
+                previewHandler.postDelayed(this, 500);
+            }
+        };
+
+        video.setOnPreparedListener(
+                new android.media.MediaPlayer.OnPreparedListener() {
+                    @Override
+                    public void onPrepared(android.media.MediaPlayer mp) {
+                        int vw = mp.getVideoWidth();
+                        int vh = mp.getVideoHeight();
+                        if (vw > vh) {
+                            setRequestedOrientation(
+                                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                        } else if (vh > vw) {
+                            setRequestedOrientation(
+                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                        }
+                        video.start();
+                        playButton.setText("Jeda");
+                    }
+                });
+        video.setOnCompletionListener(
+                new android.media.MediaPlayer.OnCompletionListener() {
+                    @Override
+                    public void onCompletion(android.media.MediaPlayer mp) {
+                        playButton.setText("Putar");
+                        seekBar.setProgress(1000);
+                    }
+                });
+        video.setOnErrorListener(
+                new android.media.MediaPlayer.OnErrorListener() {
+                    @Override
+                    public boolean onError(android.media.MediaPlayer mp,
+                                           int what, int extra) {
+                        toast("Preview layar penuh gagal diputar "
+                                + "(server/codec). Coba Download saja.");
+                        dialog.dismiss();
+                        return true;
+                    }
+                });
+        dialog.setOnDismissListener(
+                new android.content.DialogInterface.OnDismissListener() {
+                    @Override
+                    public void onDismiss(
+                            android.content.DialogInterface d) {
+                        previewHandler.removeCallbacks(ticker);
+                        try { video.stopPlayback(); }
+                        catch (Exception ignored) { }
+                        setRequestedOrientation(
+                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                        if (fullscreenDialog == dialog) {
+                            fullscreenDialog = null;
+                            fullscreenView = null;
+                            fullscreenTicker = null;
+                        }
+                    }
+                });
+
+        fullscreenDialog = dialog;
+        fullscreenView = video;
+        fullscreenTicker = ticker;
+        dialog.setContentView(root);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+        try {
+            video.setVideoURI(Uri.parse(option.url),
+                    previewHeaders(option));
+            video.requestFocus();
+            video.start();
+            previewHandler.post(ticker);
+        } catch (Exception e) {
+            toast("Preview layar penuh gagal: " + e.getMessage());
+            dialog.dismiss();
+        }
+    }
+
+    /** Foto layar penuh + cubit zoom / ketuk dua kali / geser. */
     private void showPhotoPreview(final Models.MediaOption option) {
         final String url = option.url;
         toast("Memuat foto\u2026");
@@ -394,19 +660,75 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     if (bitmap == null) throw new Exception("foto tidak terbaca");
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            Dialog dialog = new Dialog(MainActivity.this);
-                            ImageView image = new ImageView(MainActivity.this);
+                            stopPreview();
+                            final Dialog dialog = new Dialog(
+                                    MainActivity.this,
+                                    android.R.style
+                                            .Theme_Black_NoTitleBar_Fullscreen);
+                            FrameLayout root =
+                                    new FrameLayout(MainActivity.this);
+                            root.setBackgroundColor(Color.BLACK);
+                            ZoomImageView image =
+                                    new ZoomImageView(MainActivity.this);
                             image.setImageBitmap(bitmap);
-                            image.setAdjustViewBounds(true);
-                            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                            image.setBackgroundColor(Color.BLACK);
-                            image.setOnClickListener(new View.OnClickListener() {
-                                @Override public void onClick(View v) {
-                                    dialog.dismiss();
-                                }
-                            });
-                            dialog.setContentView(image);
+                            root.addView(image,
+                                    new FrameLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT));
+                            Button closeButton = button("\u2715 Tutup", false);
+                            FrameLayout.LayoutParams closeParams =
+                                    new FrameLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                            closeParams.gravity = Gravity.TOP | Gravity.END;
+                            closeParams.topMargin = dp(16);
+                            closeParams.rightMargin = dp(16);
+                            root.addView(closeButton, closeParams);
+                            closeButton.setOnClickListener(
+                                    new View.OnClickListener() {
+                                        @Override
+                                        public void onClick(View v) {
+                                            dialog.dismiss();
+                                        }
+                                    });
+                            TextView hint = text(
+                                    "Cubit untuk zoom \u2022 ketuk dua kali "
+                                            + "untuk perbesar \u2022 geser saat zoom",
+                                    13, Color.WHITE);
+                            hint.setPadding(dp(14), dp(8), dp(14), dp(14));
+                            hint.setBackgroundColor(
+                                    Color.parseColor("#B3000000"));
+                            FrameLayout.LayoutParams hintParams =
+                                    new FrameLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                            hintParams.gravity = Gravity.BOTTOM;
+                            root.addView(hint, hintParams);
+                            dialog.setOnDismissListener(
+                                    new android.content.DialogInterface
+                                            .OnDismissListener() {
+                                        @Override
+                                        public void onDismiss(
+                                                android.content
+                                                        .DialogInterface d) {
+                                            if (fullscreenDialog == dialog) {
+                                                fullscreenDialog = null;
+                                            }
+                                        }
+                                    });
+                            fullscreenDialog = dialog;
+                            dialog.setContentView(root);
                             dialog.show();
+                            Window window = dialog.getWindow();
+                            if (window != null) {
+                                window.setLayout(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT);
+                                window.getDecorView().setSystemUiVisibility(
+                                        View.SYSTEM_UI_FLAG_FULLSCREEN
+                                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                            }
                         }
                     });
                 } catch (final Exception e) {
@@ -418,6 +740,131 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 }
             }
         }).start();
+    }
+
+    /**
+     * ImageView zoom manual tanpa library: cubit (pinch) 1-5x,
+     * ketuk dua kali 1x/2,5x, geser saat sedang zoom.
+     */
+    static final class ZoomImageView extends ImageView {
+        private final Matrix matrix = new Matrix();
+        private float scale = 1f;
+        private float translateX = 0f;
+        private float translateY = 0f;
+        private float lastX = 0f;
+        private float lastY = 0f;
+        private final ScaleGestureDetector scaleDetector;
+        private final GestureDetector gestureDetector;
+
+        ZoomImageView(Context context) {
+            super(context);
+            setScaleType(ScaleType.MATRIX);
+            setBackgroundColor(Color.BLACK);
+            scaleDetector = new ScaleGestureDetector(context,
+                    new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        @Override
+                        public boolean onScale(ScaleGestureDetector detector) {
+                            zoomBy(detector.getScaleFactor(),
+                                    detector.getFocusX(),
+                                    detector.getFocusY());
+                            return true;
+                        }
+                    });
+            gestureDetector = new GestureDetector(context,
+                    new GestureDetector.SimpleOnGestureListener() {
+                        @Override
+                        public boolean onDoubleTap(MotionEvent e) {
+                            float target = scale > 1.05f ? 1f : 2.5f;
+                            zoomBy(target / scale, e.getX(), e.getY());
+                            return true;
+                        }
+                    });
+        }
+
+        private void zoomBy(float factor, float focusX, float focusY) {
+            float newScale = Math.max(1f, Math.min(5f, scale * factor));
+            float applied = newScale / scale;
+            float centerX = getWidth() / 2f;
+            float centerY = getHeight() / 2f;
+            translateX = (focusX - centerX)
+                    - (focusX - centerX - translateX) * applied;
+            translateY = (focusY - centerY)
+                    - (focusY - centerY - translateY) * applied;
+            scale = newScale;
+            if (scale <= 1.001f) {
+                scale = 1f;
+                translateX = 0f;
+                translateY = 0f;
+            }
+            applyMatrix();
+        }
+
+        private void applyMatrix() {
+            if (getDrawable() == null || getWidth() == 0
+                    || getHeight() == 0) {
+                return;
+            }
+            int imageWidth = getDrawable().getIntrinsicWidth();
+            int imageHeight = getDrawable().getIntrinsicHeight();
+            if (imageWidth <= 0 || imageHeight <= 0) return;
+            float fit = Math.min((float) getWidth() / imageWidth,
+                    (float) getHeight() / imageHeight);
+            float displayWidth = imageWidth * fit * scale;
+            float displayHeight = imageHeight * fit * scale;
+            float maxX = Math.max(0f, (displayWidth - getWidth()) / 2f);
+            float maxY = Math.max(0f, (displayHeight - getHeight()) / 2f);
+            translateX = Math.max(-maxX, Math.min(maxX, translateX));
+            translateY = Math.max(-maxY, Math.min(maxY, translateY));
+            matrix.reset();
+            matrix.setScale(fit * scale, fit * scale);
+            matrix.postTranslate(
+                    (getWidth() - displayWidth) / 2f + translateX,
+                    (getHeight() - displayHeight) / 2f + translateY);
+            setImageMatrix(matrix);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            applyMatrix();
+        }
+
+        @Override
+        public void setImageBitmap(Bitmap bitmap) {
+            super.setImageBitmap(bitmap);
+            scale = 1f;
+            translateX = 0f;
+            translateY = 0f;
+            applyMatrix();
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (getParent() != null) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            scaleDetector.onTouchEvent(event);
+            gestureDetector.onTouchEvent(event);
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastX = event.getX();
+                    lastY = event.getY();
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (!scaleDetector.isInProgress() && scale > 1f
+                            && event.getPointerCount() == 1) {
+                        translateX += event.getX() - lastX;
+                        translateY += event.getY() - lastY;
+                        applyMatrix();
+                    }
+                    lastX = event.getX();
+                    lastY = event.getY();
+                    break;
+                default:
+                    break;
+            }
+            return true;
+        }
     }
 
     /** Bagikan file hasil unduhan terakhir (satu atau banyak). */
@@ -797,6 +1244,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         compress480Button.setVisibility(
                 canCompress && !busy ? View.VISIBLE : View.GONE);
         previewButton.setVisibility(
+                manager.result != null && !busy ? View.VISIBLE : View.GONE);
+        fullscreenButton.setVisibility(
                 manager.result != null && !busy ? View.VISIBLE : View.GONE);
         copyLogButton.setVisibility(
                 manager.lastLog != null && !manager.lastLog.isEmpty()
@@ -1405,6 +1854,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     @Override
                     public void onCheckedChanged(RadioGroup group, int checkedId) {
                         if (rebuildingOptions) return;
+                        stopPreview();
                         int index = checkedId >= 1000 ? checkedId - 1000 : 0;
                         showOptionThumbnail(manager.result, index);
                     }
@@ -1412,18 +1862,35 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         infoCard.addView(optionGroup);
         previewView = new VideoView(this);
         previewView.setVisibility(View.GONE);
+        previewView.setBackgroundColor(Color.BLACK);
+        // Tinggi awal sebelum rasio video diketahui; onPrepared
+        // menyesuaikannya mengikuti rasio (maks 520dp).
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(240));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(360));
         previewParams.topMargin = dp(10);
         infoCard.addView(previewView, previewParams);
+        LinearLayout previewRow = new LinearLayout(this);
+        previewRow.setOrientation(LinearLayout.HORIZONTAL);
         previewButton = button("Preview pilihan ini", false);
         previewButton.setVisibility(View.GONE);
         previewButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onPreviewClicked(); }
         });
-        LinearLayout.LayoutParams previewButtonParams = matchWrap();
-        previewButtonParams.topMargin = dp(10);
-        infoCard.addView(previewButton, previewButtonParams);
+        LinearLayout.LayoutParams previewButtonParams =
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        previewButtonParams.rightMargin = dp(8);
+        previewRow.addView(previewButton, previewButtonParams);
+        fullscreenButton = button("Layar penuh", false);
+        fullscreenButton.setVisibility(View.GONE);
+        fullscreenButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onFullscreenClicked(); }
+        });
+        previewRow.addView(fullscreenButton, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams previewRowParams = matchWrap();
+        previewRowParams.topMargin = dp(10);
+        infoCard.addView(previewRow, previewRowParams);
         root.addView(infoCard, cardParams);
 
         downloadButton = button("Download", true);

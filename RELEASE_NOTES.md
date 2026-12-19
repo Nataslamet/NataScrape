@@ -1,50 +1,48 @@
-# NataScrape v1.6.3
+# NataScrape v1.6.4
 
-Kurangi peringatan Play Protect, update di dalam aplikasi tetap
-jalan. Di v1.6.2 Galaxy A56 Nata kena Play Protect "Aplikasi
-berbahaya diblokir" (screenshot 19 Desember 2026 11:30 WIB),
-diduga karena izin baru `REQUEST_INSTALL_PACKAGES`. Nata minta
-peringatan itu difix tapi update tetap di dalam APK.
+Preview layar penuh, atas permintaan Nata setelah mencoba
+preview TikTok di v1.6.3 (19 Desember 2026): preview di kartu
+terasa kecil, jadi sekarang bisa digedein sampai memenuhi layar
+dan foto bisa dizoom.
 
-## Yang berubah
+## Yang baru
 
-- **Izin `REQUEST_INSTALL_PACKAGES` dicabut dari manifest.**
-  Aplikasi tidak lagi mendeklarasikan izin sensitif install
-  paket, dan kode tidak lagi bergantung
-  `canRequestPackageInstalls`.
-- **Update tetap di dalam aplikasi**: tombol **Unduh update**
-  mengunduh APK rilis GitHub di dalam aplikasi (progres + batal,
-  cache internal), memverifikasi ukuran/magic ZIP/package name/
-  versi, lalu membuka installer sistem lewat `ACTION_VIEW`
-  `application/vnd.android.package-archive` + content URI.
-  Bila NataScrape belum diizinkan "install aplikasi tidak
-  dikenal", alur sistem installer yang menuntun ke pengaturan;
-  kembali ke aplikasi, installer dicoba lagi otomatis.
-- Bila intent installer ditolak
-  (`ActivityNotFoundException`/`SecurityException`), aplikasi
-  menampilkan sebab jujur, membuka pengaturan izin install
-  NataScrape, dan menyediakan tombol cadangan **Unduh lewat
-  browser**.
+- **Preview video di kartu lebih besar**: tinggi pemutar
+  mengikuti rasio video (video portrait jadi tinggi, landscape
+  jadi pendek), dibatasi 200-520dp supaya tetap wajar di kartu.
+- **Tombol Layar penuh** di samping tombol Preview: video
+  memenuhi layar (immersive, layar tetap menyala) dengan
+  kontrol **Putar/Jeda**, **seek** (geser posisi), penunjuk
+  waktu, dan tombol **Tutup**. Orientasi mengikuti video —
+  portrait tetap tegak, landscape otomatis miring — dan
+  kembali normal setelah ditutup. Ketuk video untuk
+  menampilkan/menyembunyikan kontrol.
+- **Foto layar penuh + zoom**: foto pilihan dibuka memenuhi
+  layar, bisa **cubit zoom** 1-5x, **ketuk dua kali** untuk
+  perbesar/kembali, dan **geser** saat sedang zoom. Ada tombol
+  Tutup dan petunjuk singkat di bawah.
+- Header/cookie sesi analisis tetap dibawa ke preview video
+  layar penuh (CDN TikTok menolak tanpa cookie). Preview
+  berhenti bersih saat ditutup, ganti pilihan/hasil, pindah
+  tab, atau aplikasi di-background.
 
 ## Catatan jujur
 
-- Menghilangkan izin sensitif itu **diharapkan** menurunkan
-  peringatan Play Protect ke level scan biasa, tapi **tidak
-  bisa dijamin** dari komputer riset — hanya tes install di
-  Galaxy A56 yang membuktikan. Satu-satunya cara menghilangkan
-  peringatan total adalah mendistribusikan lewat Play Store.
-- Platform/rantai cadangan/UI tidak berubah dari v1.6.2. Data
-  yang terkirim saat cadangan pihak ketiga dipakai tetap
+- Pilihan HLS/komposit foto+audio/audio saja tetap tidak bisa
+  di-preview (tombol Layar penuh memberi pesan yang sama);
+  unduhannya tetap bisa.
+- Platform/rantai cadangan/UI lain tidak berubah dari v1.6.3.
+  Data yang terkirim saat cadangan pihak ketiga dipakai tetap
   **link + alamat IP HP** ke server layanan yang kepakai.
-- **Belum terbukti di HP**: baru lulus build + verifikasi
-  manifest (aapt2 badging tidak lagi memuat
-  `REQUEST_INSTALL_PACKAGES`) dari komputer riset. Tesnya:
-  install v1.6.3 (perhatikan level peringatan Play Protect),
-  lalu Pengaturan -> Tentang -> Cek update.
+- **Belum terbukti di HP**: baru lulus build dari komputer
+  riset, belum dicoba di Galaxy A56. Tesnya: analisis link
+  TikTok, pencet Preview (kartu membesar), lalu Layar penuh
+  (kontrol + seek + tutup jalan), dan foto carousel dicubit
+  zoom.
 
 ## File
 
-- `NataScrape-v1.6.3.apk` — universal (semua arsitektur CPU),
-  Android 8 ke atas, ±137 KB, ditandatangani keystore yang sama
+- `NataScrape-v1.6.4.apk` — universal (semua arsitektur CPU),
+  Android 8 ke atas, ±145 KB, ditandatangani keystore yang sama
   dengan versi sebelumnya jadi bisa langsung menimpa instalasi
   lama tanpa uninstall.

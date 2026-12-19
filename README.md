@@ -19,9 +19,9 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.6.3 (versionCode 22)
+- Package: `com.nata.scraper`, versi 1.6.4 (versionCode 23)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
-  tanpa native library, ukuran ±137 KB)
+  tanpa native library, ukuran ±145 KB)
 - UI Bahasa Indonesia, tema gelap
 - Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
 
@@ -143,11 +143,20 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     pilihan **Audio saja (M4A, diekstrak dari video di HP)**: trek
     audio diekstrak tanpa transcode. Hanya bisa bila codec-nya AAC
     dan videonya memang punya trek audio; selain itu error-nya jujur.
-14. **Preview sebelum unduh** — tombol Preview pilihan ini memutar
-    video hasil analisis di dalam aplikasi (bila URL/codec-nya bisa
-    diputar; HLS/komposit/audio tidak bisa di-preview) dan menampilkan
-    foto pilihan dalam ukuran besar (ketuk thumbnail juga bisa).
-    Preview gagal tidak menghalangi unduhan.
+14. **Preview sebelum unduh + layar penuh (v1.6.4)** — tombol
+    Preview pilihan ini memutar video hasil analisis di kartu hasil
+    dengan tinggi mengikuti rasio video (portrait jadi tinggi,
+    dibatasi 520dp; bila URL/codec-nya bisa diputar;
+    HLS/komposit/audio tidak bisa di-preview, pesannya jujur).
+    Tombol **Layar penuh** membuka video memenuhi layar dengan
+    kontrol Putar/Jeda, seek, waktu, dan tombol Tutup; orientasi
+    mengikuti video (portrait/landscape), ketuk video untuk
+    tampil/sembunyi kontrol. Foto dibuka layar penuh dan bisa
+    **cubit zoom** 1-5x, ketuk dua kali untuk perbesar, geser saat
+    zoom (ketuk thumbnail juga bisa). Header/cookie sesi analisis
+    tetap dibawa ke preview video. Preview berhenti bersih saat
+    ditutup, ganti pilihan/hasil, pindah tab, atau aplikasi
+    di-background. Preview gagal tidak menghalangi unduhan.
 15. **Kompres video hasil unduhan** — setelah unduh video, ada tombol
     Kompres hasil ke 720p/480p: transcode H.264 di HP (progres, bisa
     dibatalkan, watchdog anti-stuck), hasil file terpisah berlabel
