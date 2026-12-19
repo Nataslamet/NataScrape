@@ -19,7 +19,7 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.6.2 (versionCode 21)
+- Package: `com.nata.scraper`, versi 1.6.3 (versionCode 22)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±137 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -166,21 +166,27 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     (sudah terbaru / ada versi baru + tombol Unduh update / gagal +
     sebab + tombol Coba lagi). Cadangan redirect `releases/latest`
     bila API GitHub gagal/rate limit.
-19. **Update di dalam aplikasi (v1.6.2)** — tombol Unduh update
-    mengunduh APK rilis GitHub di dalam aplikasi (progres + batal,
-    disimpan di cache internal), memverifikasi ukuran/magic ZIP/
-    package name/versi, lalu membuka installer Android lewat
-    content URI. Tidak mampir Chrome; unduh lewat browser tetap ada
-    sebagai cadangan bila unduhan di aplikasi gagal. Perlu izin
-    "install aplikasi tidak dikenal" untuk NataScrape (sekali saja),
-    dan Play Protect tetap bisa meminta scan manual karena APK-nya
-    di luar Play Store.
+19. **Update di dalam aplikasi (v1.6.2, disesuaikan v1.6.3)** —
+    tombol Unduh update mengunduh APK rilis GitHub di dalam
+    aplikasi (progres + batal, disimpan di cache internal),
+    memverifikasi ukuran/magic ZIP/package name/versi, lalu
+    membuka installer Android lewat `ACTION_VIEW` + content URI.
+    Tidak mampir Chrome; unduh lewat browser tetap ada sebagai
+    cadangan. Sejak v1.6.3 aplikasi **tidak lagi mendeklarasikan
+    izin `REQUEST_INSTALL_PACKAGES`** (izin itu memicu Play
+    Protect "Aplikasi berbahaya diblokir" di Galaxy A56);
+    alur sistem installer yang meminta izin "install aplikasi
+    tidak dikenal" untuk NataScrape bila perlu. Menghilangkan
+    izin sensitif itu diharapkan menurunkan peringatan Play
+    Protect ke level scan biasa, tapi tidak bisa dijamin —
+    hanya tes di HP yang membuktikan, dan satu-satunya cara
+    menghilangkan peringatan total adalah lewat Play Store.
 20. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.6.2.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.6.3.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -247,10 +253,12 @@ menimpa versi lama tanpa uninstall.
   Spotify dan album Bandcamp diantrekan per track.
 - Jalur pihak ketiga bisa berubah/mati sewaktu-waktu dan tokennya
   kedaluwarsa; analisis lalu segera unduh.
-- **v1.6.2 belum terbukti di HP**: update di dalam aplikasi baru
-  lulus build dari komputer riset. Cek update v1.6.1, UI v1.6.0 dan
-  preview/kompres v1.5.0 juga belum dicoba di HP. Foto IG yang
-  ditempeli lagu menjadi video **tidak masuk**.
+- **v1.6.3 belum terbukti di HP**: pencabutan izin
+  `REQUEST_INSTALL_PACKAGES` baru lulus build + verifikasi
+  manifest dari komputer riset; apakah peringatan Play Protect
+  turun dan installer sistem tetap jalan hanya bisa dibuktikan
+  di Galaxy A56. Foto IG yang ditempeli lagu menjadi video
+  **tidak masuk**.
 - **v1.4.0 sudah terbukti di HP**: 14 platform barunya dites di
   Galaxy A56 pada 18 Desember 2026 dan semuanya berhasil (14/14),
   termasuk Sfile, TeraBox, dan Pixeldrain. Jalur pihak ketiga tetap

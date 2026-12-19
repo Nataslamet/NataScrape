@@ -1,55 +1,50 @@
-# NataScrape v1.6.2
+# NataScrape v1.6.3
 
-Update langsung di dalam aplikasi, atas permintaan Nata: tidak
-mampir Chrome lagi. Sekalian ikon Tempel diganti ikon clipboard
-vektor bersih ala Mori/YTDLnis (sebelumnya emoji, kelihatan
-generik).
+Kurangi peringatan Play Protect, update di dalam aplikasi tetap
+jalan. Di v1.6.2 Galaxy A56 Nata kena Play Protect "Aplikasi
+berbahaya diblokir" (screenshot 19 Desember 2026 11:30 WIB),
+diduga karena izin baru `REQUEST_INSTALL_PACKAGES`. Nata minta
+peringatan itu difix tapi update tetap di dalam APK.
 
-## Yang baru
+## Yang berubah
 
-- **Unduh update di dalam aplikasi**: tombol **Unduh update**
-  mengunduh APK rilis GitHub di dalam aplikasi dengan progres
-  (byte + persen) dan tombol **Batalkan unduhan update**,
-  disimpan di cache internal aplikasi.
-- **Verifikasi sebelum install**: ukuran file, magic ZIP APK,
-  package name harus `com.nata.scraper`, versi harus cocok dengan
-  rilis dan lebih baru dari yang terpasang. File tidak valid
-  ditolak dengan pesan jujur, tidak dibuka installer-nya.
-- **Installer Android langsung dibuka** lewat content URI
-  (provider internal, tidak diekspor). Bila NataScrape belum
-  diizinkan install aplikasi, aplikasi menjelaskan dan membuka
-  pengaturan "install aplikasi tidak dikenal" untuk NataScrape;
-  setelah izin diberikan dan kembali, installer dibuka otomatis.
-- **Cadangan browser**: bila unduhan di dalam aplikasi gagal,
-  muncul tombol **Unduh lewat browser** seperti cara lama.
-- **Ikon vektor bersih**: tombol Tempel sekarang ikon clipboard
-  (papan klip + kertas) digambar vektor, bukan emoji. Ikon
-  Analisis, navigasi bawah (Beranda/Riwayat/Pengaturan), header,
-  dan kartu Pengaturan juga diganti ikon vektor outline yang
-  konsisten, tanpa mengubah fungsi.
+- **Izin `REQUEST_INSTALL_PACKAGES` dicabut dari manifest.**
+  Aplikasi tidak lagi mendeklarasikan izin sensitif install
+  paket, dan kode tidak lagi bergantung
+  `canRequestPackageInstalls`.
+- **Update tetap di dalam aplikasi**: tombol **Unduh update**
+  mengunduh APK rilis GitHub di dalam aplikasi (progres + batal,
+  cache internal), memverifikasi ukuran/magic ZIP/package name/
+  versi, lalu membuka installer sistem lewat `ACTION_VIEW`
+  `application/vnd.android.package-archive` + content URI.
+  Bila NataScrape belum diizinkan "install aplikasi tidak
+  dikenal", alur sistem installer yang menuntun ke pengaturan;
+  kembali ke aplikasi, installer dicoba lagi otomatis.
+- Bila intent installer ditolak
+  (`ActivityNotFoundException`/`SecurityException`), aplikasi
+  menampilkan sebab jujur, membuka pengaturan izin install
+  NataScrape, dan menyediakan tombol cadangan **Unduh lewat
+  browser**.
 
 ## Catatan jujur
 
-- **Play Protect tetap bisa meminta scan manual** saat install
-  update. Itu kebijakan Google untuk APK di luar Play Store dan
-  tidak bisa dihilangkan dari sisi aplikasi. Pencet Scan /
-  Install anyway; file-nya dari rilis GitHub Nataslamet/NataScrape
-  dan sudah diverifikasi aplikasi sebelum installer dibuka.
-- Izin baru: `REQUEST_INSTALL_PACKAGES`, hanya untuk install
-  update NataScrape sendiri. Pengguna tetap harus mengizinkan
-  "install aplikasi tidak dikenal" untuk NataScrape sekali saja.
-- Platform/rantai cadangan tidak berubah dari v1.6.1. Data yang
-  terkirim saat cadangan pihak ketiga dipakai tetap
+- Menghilangkan izin sensitif itu **diharapkan** menurunkan
+  peringatan Play Protect ke level scan biasa, tapi **tidak
+  bisa dijamin** dari komputer riset — hanya tes install di
+  Galaxy A56 yang membuktikan. Satu-satunya cara menghilangkan
+  peringatan total adalah mendistribusikan lewat Play Store.
+- Platform/rantai cadangan/UI tidak berubah dari v1.6.2. Data
+  yang terkirim saat cadangan pihak ketiga dipakai tetap
   **link + alamat IP HP** ke server layanan yang kepakai.
-- **Belum terbukti di HP**: update di dalam aplikasi dan ikon
-  baru baru lulus build dari komputer riset, belum dicoba di
-  Galaxy A56. Tesnya: Pengaturan -> Tentang -> Cek update ->
-  Unduh update (progres jalan, installer kebuka), dan lihat
-  ikon Tempel di Beranda.
+- **Belum terbukti di HP**: baru lulus build + verifikasi
+  manifest (aapt2 badging tidak lagi memuat
+  `REQUEST_INSTALL_PACKAGES`) dari komputer riset. Tesnya:
+  install v1.6.3 (perhatikan level peringatan Play Protect),
+  lalu Pengaturan -> Tentang -> Cek update.
 
 ## File
 
-- `NataScrape-v1.6.2.apk` — universal (semua arsitektur CPU),
+- `NataScrape-v1.6.3.apk` — universal (semua arsitektur CPU),
   Android 8 ke atas, ±137 KB, ditandatangani keystore yang sama
   dengan versi sebelumnya jadi bisa langsung menimpa instalasi
   lama tanpa uninstall.

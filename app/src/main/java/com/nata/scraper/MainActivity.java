@@ -135,11 +135,12 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         autoFillFromClipboard();
         refresh();
         // Balik dari pengaturan izin install: kalau APK update
-        // sudah terunduh dan izinnya sekarang diberikan, langsung
-        // buka installer-nya.
+        // sudah terunduh, coba buka installer-nya lagi. Sejak
+        // v1.6.3 tidak ada izin REQUEST_INSTALL_PACKAGES, jadi
+        // tidak ada canRequestPackageInstalls yang dicek; alur
+        // sistem installer yang meminta izin bila perlu.
         if (awaitingInstallPermission && pendingUpdateApk != null
-                && pendingUpdateApk.isFile()
-                && UpdateInstaller.canInstall(this)) {
+                && pendingUpdateApk.isFile()) {
             awaitingInstallPermission = false;
             launchUpdateInstaller();
         }
@@ -616,33 +617,51 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             toast("File update belum terunduh.");
             return;
         }
-        if (!UpdateInstaller.canInstall(this)) {
-            awaitingInstallPermission = true;
-            updateText.setText("NataScrape belum diizinkan install "
-                    + "aplikasi. Aktifkan \"Izinkan dari sumber ini\" "
-                    + "untuk NataScrape di pengaturan yang terbuka, "
-                    + "lalu kembali ke sini: installer update akan "
-                    + "dibuka otomatis.");
+        // v1.6.3: tanpa izin REQUEST_INSTALL_PACKAGES. Langsung
+        // buka installer sistem lewat ACTION_VIEW; bila NataScrape
+        // belum diizinkan "install aplikasi tidak dikenal", alur
+        // sistem yang menuntun pengguna ke pengaturan. Bila intent
+        // ditolak (ActivityNotFound/SecurityException), tampilkan
+        // sebab jujur + arahan pengaturan + cadangan browser.
+        try {
+            startActivity(UpdateInstaller
+                    .installIntent(pendingUpdateApk));
+            updateText.setText("Installer Android dibuka untuk "
+                    + "update v" + updateVersion + ". Kalau diminta "
+                    + "izin \"install aplikasi tidak dikenal\" untuk "
+                    + "NataScrape, aktifkan lalu kembali ke sini dan "
+                    + "pencet Install update lagi. Play Protect "
+                    + "mungkin minta scan manual, itu normal untuk "
+                    + "APK di luar Play Store.");
             updateText.setVisibility(View.VISIBLE);
+        } catch (android.content.ActivityNotFoundException
+                | SecurityException e) {
+            awaitingInstallPermission = true;
+            updateText.setText("Installer Android menolak membuka "
+                    + "update (" + e.getClass().getSimpleName()
+                    + "). Aktifkan \"Izinkan dari sumber ini\" untuk "
+                    + "NataScrape di pengaturan yang terbuka, lalu "
+                    + "kembali ke sini: installer akan dicoba lagi "
+                    + "otomatis. Atau unduh lewat browser.");
+            updateText.setVisibility(View.VISIBLE);
+            if (updateBrowserButton != null) {
+                updateBrowserButton.setVisibility(View.VISIBLE);
+            }
             toast("Izinkan install aplikasi untuk NataScrape dulu ya.");
             try {
                 startActivity(UpdateInstaller
                         .unknownSourcesIntent(this));
-            } catch (Exception e) {
+            } catch (Exception settingsError) {
                 awaitingInstallPermission = false;
                 toast("Pengaturan izin install tidak bisa dibuka. "
                         + "Aktifkan manual di Pengaturan HP \u2192 "
                         + "Aplikasi \u2192 NataScrape \u2192 Install "
                         + "aplikasi tidak dikenal.");
             }
-            return;
-        }
-        try {
-            startActivity(UpdateInstaller
-                    .installIntent(pendingUpdateApk));
         } catch (Exception e) {
             updateText.setText("Installer Android tidak bisa dibuka ("
                     + e.getMessage() + "). Coba unduh lewat browser.");
+            updateText.setVisibility(View.VISIBLE);
             if (updateBrowserButton != null) {
                 updateBrowserButton.setVisibility(View.VISIBLE);
             }

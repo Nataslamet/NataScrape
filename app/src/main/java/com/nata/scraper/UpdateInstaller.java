@@ -18,15 +18,22 @@ import java.net.URL;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Unduh + install update di dalam aplikasi (v1.6.2), tanpa mampir
- * Chrome. APK rilis GitHub diunduh ke cache internal dengan
- * progres + batal, diverifikasi (ukuran, magic ZIP, package name
- * dan versi dari PackageManager), lalu installer Android dibuka
- * lewat content URI ApkProvider.
+ * Unduh + install update di dalam aplikasi (v1.6.2, disesuaikan
+ * v1.6.3), tanpa mampir Chrome. APK rilis GitHub diunduh ke cache
+ * internal dengan progres + batal, diverifikasi (ukuran, magic
+ * ZIP, package name dan versi dari PackageManager), lalu
+ * installer Android dibuka lewat ACTION_VIEW + content URI
+ * ApkProvider.
  *
- * Play Protect tetap bisa meminta scan manual saat install:
- * itu kebijakan Google untuk APK di luar Play Store dan tidak
- * bisa dihilangkan dari sisi aplikasi.
+ * Sejak v1.6.3 aplikasi TIDAK lagi mendeklarasikan izin
+ * REQUEST_INSTALL_PACKAGES: izin sensitif itu memicu Play
+ * Protect "Aplikasi berbahaya diblokir" di Galaxy A56 Nata
+ * (19 Des 2026). Tanpa izin itu, alur sistem installer yang
+ * meminta izin "install aplikasi tidak dikenal" untuk
+ * NataScrape bila perlu. Diharapkan peringatan Play Protect
+ * turun ke level scan biasa, tapi itu tidak bisa dijamin dari
+ * sini; hanya tes di HP yang membuktikan. Satu-satunya cara
+ * menghilangkan peringatan total adalah lewat Play Store.
  */
 public final class UpdateInstaller {
 
@@ -50,11 +57,6 @@ public final class UpdateInstaller {
 
     public static void cancel() {
         cancelRequested = true;
-    }
-
-    /** True bila NataScrape sudah diizinkan install aplikasi. */
-    public static boolean canInstall(Context context) {
-        return context.getPackageManager().canRequestPackageInstalls();
     }
 
     /** Buka pengaturan "install aplikasi tidak dikenal" NataScrape. */

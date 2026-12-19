@@ -6,10 +6,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- Update di dalam aplikasi: install APK rilis GitHub yang
-         diunduh sendiri. Pengguna tetap harus mengizinkan
-         "install aplikasi tidak dikenal" untuk NataScrape. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Update di dalam aplikasi TANPA izin
+         REQUEST_INSTALL_PACKAGES (dicabut di v1.6.3 karena memicu
+         Play Protect "Aplikasi berbahaya diblokir"): APK dibuka
+         lewat ACTION_VIEW, alur sistem yang meminta izin
+         "install aplikasi tidak dikenal" bila perlu. -->
     <!-- Hanya untuk Android lama (API <= 28). Android 10+ memakai MediaStore. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
