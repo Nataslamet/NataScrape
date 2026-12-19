@@ -19,10 +19,10 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.6.4 (versionCode 23)
+- Package: `com.nata.scraper`, versi 1.7.0 (versionCode 24)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
-  tanpa native library, ukuran ±145 KB)
-- UI Bahasa Indonesia, tema gelap
+  tanpa native library, ukuran ±161 KB)
+- UI Bahasa Indonesia, tema Terang/Gelap/Ikuti sistem
 - Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
 
 ## Platform yang didukung
@@ -64,8 +64,10 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
 
 ## Fitur
 
-1. **Input link** — kolom tempel + tombol Tempel (clipboard otomatis
-   terisi kalau berisi link), tombol Analisis. Dari aplikasi lain:
+1. **Input link** — kolom tempel + tombol Tempel, tombol Analisis.
+   Sejak v1.7.0 link platform didukung di clipboard ditawari lewat
+   banner "Analisis link dari clipboard" saat aplikasi dibuka
+   (tidak auto-analisis, link sama tidak ditawari dua kali). Dari aplikasi lain:
    **Share → NataScrape** dari TikTok/aplikasi lain: NataScrape
    muncul di share sheet Android, link diekstrak dari teks share
    (judul + link), langsung tertempel dan dianalisis otomatis
@@ -190,15 +192,46 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     Protect ke level scan biasa, tapi tidak bisa dijamin —
     hanya tes di HP yang membuktikan, dan satu-satunya cara
     menghilangkan peringatan total adalah lewat Play Store.
-20. **Salin log** — kalau scraper patah, tombol ini menyalin log
+20. **Tema Terang/Gelap/Ikuti sistem (v1.7.0)** — pilihan di
+    Pengaturan → Umum; default mengikuti tema HP, semua layar
+    (Beranda/Riwayat/Pengaturan/dialog) konsisten.
+21. **Banner clipboard (v1.7.0)** — buka aplikasi dengan link
+    platform didukung di clipboard: muncul banner tawaran analisis
+    (tombol Analisis / tutup), bukan auto-analisis diam-diam dan
+    link yang sama tidak ditawari berulang.
+22. **Unduh dari profil (v1.7.0)** — tempel link profil
+    TikTok/Instagram lalu Analisis: muncul dialog centang postingan
+    terbaru, unduh terpilih atau semua antre kualitas terbaik.
+    TikTok direct lewat halaman embed profil (terbukti VM 19 Des
+    2026: 10 video terbaru + cover, media Range 206; maks 10,
+    tanpa pagination). Instagram direct memblokir daftar profil
+    tanpa login (HTTP 429 dari VM), jadi IG profil lewat
+    FastDL → InDown di belakang saklar pihak ketiga (terbukti:
+    22 media, Range 206; tanpa caption/tanggal/shortcode, media
+    diunduh langsung). Akun privat/kecil belum terbukti.
+23. **Jadwal unduh malam (v1.7.0)** — isi link, tombol Jadwalkan
+    unduh, pilih jam: antrean jalan sendiri pada jam itu
+    (AlarmManager hemat baterai, bisa bergeser beberapa menit),
+    notifikasi saat mulai dan selesai, bisa dibatalkan, dan jadwal
+    dipasang ulang setelah HP restart. Bila aplikasi lagi sibuk,
+    jadwal digeser 10 menit.
+24. **Ekstrak audio batch (v1.7.0)** — di Riwayat Download centang
+    beberapa video hasil unduhan, tombol Ekstrak audio terpilih:
+    trek AAC diekstrak jadi M4A berurutan ke `Music/NataScrape`,
+    progres + ringkasan, satu gagal tidak menghentikan sisanya.
+25. **Widget layar utama (v1.7.0)** — widget NataScrape dengan
+    tombol Tempel & Analisis (membuka aplikasi dan menganalisis
+    link clipboard; banyak link masuk antrean) dan Buka aplikasi.
+26. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.6.3.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.7.0.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
-2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
-   atau Share → NataScrape.
+2. Copy link video/foto/lagu, buka NataScrape lalu ketuk Analisis
+   pada banner clipboard, atau Share → NataScrape, atau widget
+   Tempel & Analisis di layar utama.
 3. Tekan **Analisis**, pilih kualitas/format, tekan **Download**.
 4. Boleh pindah aplikasi / matikan layar; progress ada di notifikasi.
 5. Hasilnya ada di galeri (video/foto) atau pemutar musik (audio),

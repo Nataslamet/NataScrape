@@ -32,7 +32,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.app.TimePickerDialog;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -61,19 +65,28 @@ import java.util.regex.Pattern;
 
 /**
  * UI NataScrape: navigasi bawah Beranda/Riwayat/Pengaturan,
- * tema gelap, Bahasa Indonesia.
+ * tema Terang/Gelap/Ikuti sistem (v1.7.0), Bahasa Indonesia.
  * State dipegang DownloadManager; layar ini hanya menampilkannya.
  */
 public class MainActivity extends Activity implements DownloadManager.Listener {
 
-    private static final int COLOR_BG = Color.parseColor("#0F1115");
-    private static final int COLOR_CARD = Color.parseColor("#1A1E26");
-    private static final int COLOR_CARD_STROKE = Color.parseColor("#2A303C");
-    private static final int COLOR_TEXT = Color.parseColor("#F2F4F8");
-    private static final int COLOR_MUTED = Color.parseColor("#9AA3B2");
-    private static final int COLOR_ACCENT = Color.parseColor("#8B7CFF");
-    private static final int COLOR_ACCENT_DARK = Color.parseColor("#1D1838");
-    private static final int COLOR_ERROR = Color.parseColor("#FF8A80");
+    // Palet tema (v1.7.0): diisi applyTheme() sebelum UI dibangun,
+    // sesuai pilihan Terang/Gelap/Ikuti sistem di Pengaturan.
+    private static int COLOR_BG;
+    private static int COLOR_CARD;
+    private static int COLOR_CARD_STROKE;
+    private static int COLOR_TEXT;
+    private static int COLOR_MUTED;
+    private static int COLOR_ACCENT;
+    private static int COLOR_ACCENT_DARK;
+    private static int COLOR_ERROR;
+    private static int COLOR_NAV;
+    private static int COLOR_PRESSED;
+    private static int COLOR_DISABLED;
+    private static int COLOR_RIPPLE;
+    private static final String PREFS = "natascrape-settings";
+    private static final String KEY_THEME = "theme_mode"; // system|light|dark
+    private static final String KEY_CLIP_OFFERED = "clipboard_offered";
     private static final Pattern URL_PATTERN =
             Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
 
@@ -119,6 +132,14 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private TextView progressText;
     private TextView statusText;
     private TextView messageText;
+    private LinearLayout clipboardBanner;
+    private TextView clipboardBannerText;
+    private String clipboardBannerUrl = "";
+    private TextView scheduleText;
+    private Button scheduleCancelButton;
+    private Button audioBatchButton;
+    private final java.util.Set<String> selectedHistoryUris =
+            new java.util.HashSet<>();
     private LinearLayout historyContainer;
     private LinearLayout linkHistoryContainer;
     private int shownHistoryVersion = -1;
@@ -130,6 +151,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        applyTheme();
         manager = DownloadManager.get(this);
         setContentView(buildUi());
         handleIntent(getIntent(), savedInstanceState == null);
@@ -149,7 +171,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     protected void onResume() {
         super.onResume();
         manager.addListener(this);
-        autoFillFromClipboard();
+        checkClipboardBanner();
+        refreshScheduleUi();
         refresh();
         // Balik dari pengaturan izin install: kalau APK update
         // sudah terunduh, coba buka installer-nya lagi. Sejak
@@ -179,6 +202,29 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
     private void handleIntent(Intent intent, boolean autoAnalyze) {
         if (intent == null) return;
+        if (intent.getBooleanExtra("widget_paste", false)) {
+            setIntent(new Intent(Intent.ACTION_MAIN));
+            showTab(0);
+            List<String> clipUrls = extractUrls(readClipboard());
+            if (clipUrls.isEmpty()) {
+                toast("Clipboard kosong. Copy link dulu, lalu ketuk widget lagi.");
+                urlInput.requestFocus();
+            } else {
+                String joined = joinLines(clipUrls);
+                urlInput.setText(joined);
+                urlInput.setSelection(joined.length());
+                if (manager.isBusy()) {
+                    toast("Link ditempel dari widget. Tekan Analisis "
+                            + "setelah proses selesai.");
+                } else if (clipUrls.size() > 1) {
+                    requestDownloadPermissions();
+                    manager.startQueue(clipUrls);
+                } else {
+                    manager.analyze(clipUrls.get(0));
+                }
+            }
+            return;
+        }
         String action = intent.getAction();
         if (!Intent.ACTION_SEND.equals(action)
                 && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
@@ -232,13 +278,184 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         sb.append(text);
     }
 
-    private void autoFillFromClipboard() {
-        if (urlInput.getText().toString().trim().length() > 0) return;
+    // ------------------------------------------------------------ tema
+
+    private void applyTheme() {
+        String mode = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(KEY_THEME, "system");
+        boolean dark;
+        if ("dark".equals(mode)) {
+            dark = true;
+        } else if ("light".equals(mode)) {
+            dark = false;
+        } else {
+            int night = getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK;
+            dark = night == Configuration.UI_MODE_NIGHT_YES;
+        }
+        if (dark) {
+            COLOR_BG = Color.parseColor("#0F1115");
+            COLOR_CARD = Color.parseColor("#1A1E26");
+            COLOR_CARD_STROKE = Color.parseColor("#2A303C");
+            COLOR_TEXT = Color.parseColor("#F2F4F8");
+            COLOR_MUTED = Color.parseColor("#9AA3B2");
+            COLOR_ACCENT = Color.parseColor("#8B7CFF");
+            COLOR_ACCENT_DARK = Color.parseColor("#1D1838");
+            COLOR_ERROR = Color.parseColor("#FF8A80");
+            COLOR_NAV = Color.parseColor("#14181F");
+            COLOR_PRESSED = Color.parseColor("#252B38");
+            COLOR_DISABLED = Color.parseColor("#14181F");
+            COLOR_RIPPLE = Color.parseColor("#33FFFFFF");
+        } else {
+            COLOR_BG = Color.parseColor("#F4F5FA");
+            COLOR_CARD = Color.parseColor("#FFFFFF");
+            COLOR_CARD_STROKE = Color.parseColor("#D9DEE8");
+            COLOR_TEXT = Color.parseColor("#161A22");
+            COLOR_MUTED = Color.parseColor("#5B6472");
+            COLOR_ACCENT = Color.parseColor("#6D5DF6");
+            COLOR_ACCENT_DARK = Color.parseColor("#E7E2FF");
+            COLOR_ERROR = Color.parseColor("#C62828");
+            COLOR_NAV = Color.parseColor("#FFFFFF");
+            COLOR_PRESSED = Color.parseColor("#E9ECF3");
+            COLOR_DISABLED = Color.parseColor("#D8DCE6");
+            COLOR_RIPPLE = Color.parseColor("#22000000");
+        }
+        Window window = getWindow();
+        window.setStatusBarColor(COLOR_BG);
+        window.setNavigationBarColor(COLOR_NAV);
+        int flags = window.getDecorView().getSystemUiVisibility();
+        if (dark) {
+            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        } else {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        window.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    // ------------------------------------------------- banner clipboard
+
+    private static final String[] SUPPORTED_HOSTS = {
+            "tiktok.com", "instagram.com", "threads.net", "threads.com",
+            "spotify.com", "twitter.com", "x.com", "facebook.com",
+            "fb.watch", "pinterest.", "pin.it", "reddit.com", "redd.it",
+            "soundcloud.com", "bandcamp.com", "bilibili.com",
+            "bilibili.tv", "douyin.com", "xiaohongshu.com", "xhslink.com",
+            "pixiv.net", "terabox.com", "mediafire.com", "sfile.mobi",
+            "pixeldrain.com", "catbox.moe", "drive.google.com",
+            "youtube.com", "youtu.be"};
+
+    static boolean isSupportedUrl(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase(Locale.US);
+        for (String host : SUPPORTED_HOSTS) {
+            if (lower.contains(host)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Deteksi clipboard (v1.7.0): link platform didukung yang belum
+     * pernah ditawari -> banner tombol, BUKAN auto-analisis diam-diam
+     * dan bukan auto-isi. Link sama tidak ditawari dua kali.
+     */
+    private void checkClipboardBanner() {
+        if (clipboardBanner == null) return;
         List<String> urls = extractUrls(readClipboard());
-        if (!urls.isEmpty()) {
-            String joined = joinLines(urls);
-            urlInput.setText(joined);
-            urlInput.setSelection(joined.length());
+        String candidate = "";
+        for (String url : urls) {
+            if (isSupportedUrl(url)) { candidate = url; break; }
+        }
+        if (candidate.isEmpty()
+                || candidate.equals(urlInput.getText().toString().trim())) {
+            clipboardBanner.setVisibility(View.GONE);
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (candidate.equals(prefs.getString(KEY_CLIP_OFFERED, ""))) {
+            clipboardBanner.setVisibility(View.GONE);
+            return;
+        }
+        prefs.edit().putString(KEY_CLIP_OFFERED, candidate).apply();
+        clipboardBannerUrl = candidate;
+        String host = candidate;
+        try {
+            String h = Uri.parse(candidate).getHost();
+            if (h != null) host = h;
+        } catch (Exception ignored) {
+        }
+        clipboardBannerText.setText(
+                "Link dari clipboard terdeteksi (" + host + "). Analisis?");
+        clipboardBanner.setVisibility(View.VISIBLE);
+    }
+
+    private void onClipboardBannerClicked() {
+        if (clipboardBannerUrl.isEmpty()) return;
+        clipboardBanner.setVisibility(View.GONE);
+        showTab(0);
+        urlInput.setText(clipboardBannerUrl);
+        urlInput.setSelection(clipboardBannerUrl.length());
+        if (manager.isBusy()) {
+            toast("Link ditempel. Tekan Analisis setelah proses selesai.");
+        } else {
+            manager.analyze(clipboardBannerUrl);
+        }
+    }
+
+    // ------------------------------------------------------- jadwal unduh
+
+    private void onScheduleClicked() {
+        final List<String> urls = extractUrls(urlInput.getText().toString());
+        if (urls.isEmpty()) {
+            toast("Isi link dulu, baru jadwalkan unduhannya.");
+            return;
+        }
+        TimePickerDialog dialog = new TimePickerDialog(this,
+                new TimePickerDialog.OnTimeSetListener() {
+                    @Override
+                    public void onTimeSet(android.widget.TimePicker view,
+                                          int hour, int minute) {
+                        java.util.Calendar cal =
+                                java.util.Calendar.getInstance();
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, hour);
+                        cal.set(java.util.Calendar.MINUTE, minute);
+                        cal.set(java.util.Calendar.SECOND, 0);
+                        cal.set(java.util.Calendar.MILLISECOND, 0);
+                        if (cal.getTimeInMillis()
+                                <= System.currentTimeMillis()) {
+                            cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+                        }
+                        ScheduleStore.schedule(MainActivity.this, urls,
+                                cal.getTimeInMillis());
+                        refreshScheduleUi();
+                        toast("Dijadwalkan: " + urls.size() + " link diunduh "
+                                + new SimpleDateFormat("d MMM HH:mm",
+                                        new Locale("id", "ID"))
+                                        .format(cal.getTime())
+                                + ". Boleh tutup aplikasi.");
+                    }
+                }, 23, 0, true);
+        dialog.setTitle("Jadwalkan unduhan jam");
+        dialog.show();
+    }
+
+    private void refreshScheduleUi() {
+        if (scheduleText == null) return;
+        long trigger = ScheduleStore.triggerMillis(this);
+        List<String> urls = ScheduleStore.urls(this);
+        if (trigger > 0 && !urls.isEmpty()) {
+            scheduleText.setText("Jadwal aktif: " + urls.size()
+                    + " link, mulai "
+                    + new SimpleDateFormat("d MMM yyyy HH:mm",
+                            new Locale("id", "ID"))
+                            .format(new Date(trigger))
+                    + " (bisa bergeser beberapa menit hemat baterai).");
+            scheduleText.setVisibility(View.VISIBLE);
+            scheduleCancelButton.setVisibility(View.VISIBLE);
+        } else {
+            scheduleText.setVisibility(View.GONE);
+            scheduleCancelButton.setVisibility(View.GONE);
         }
     }
 
@@ -326,8 +543,95 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         if (urls.size() > 1) {
             requestDownloadPermissions();
             manager.startQueue(urls);
+        } else if (ProfileScraper.isProfileUrl(urls.get(0))) {
+            onProfileClicked(urls.get(0));
         } else {
             manager.analyze(urls.get(0));
+        }
+    }
+
+    /** Unduh dari profil (v1.7.0): daftar postingan -> centang -> antre. */
+    private void onProfileClicked(String url) {
+        manager.loadProfile(url, new DownloadManager.ProfileCallback() {
+            @Override
+            public void onProfile(ProfileScraper.Profile profile) {
+                showProfileDialog(profile);
+            }
+
+            @Override
+            public void onProfileError(String message) {
+                // Pesan jujur sudah tampil di kartu pesan.
+            }
+        });
+    }
+
+    private void showProfileDialog(final ProfileScraper.Profile profile) {
+        final boolean[] checked = new boolean[profile.items.size()];
+        String[] labels = new String[profile.items.size()];
+        for (int i = 0; i < profile.items.size(); i++) {
+            String title = profile.items.get(i).title;
+            if (title.length() > 90) title = title.substring(0, 90) + "\u2026";
+            labels[i] = title;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(profile.platform + " @" + profile.username
+                        + " (" + profile.items.size() + " postingan)")
+                .setMultiChoiceItems(labels, checked,
+                        new android.content.DialogInterface
+                                .OnMultiChoiceClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content.DialogInterface dialog,
+                                    int which, boolean isChecked) {
+                                checked[which] = isChecked;
+                            }
+                        })
+                .setPositiveButton("Unduh terpilih",
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content.DialogInterface dialog,
+                                    int which) {
+                                List<ProfileScraper.Item> picked =
+                                        new ArrayList<>();
+                                for (int i = 0; i < checked.length; i++) {
+                                    if (checked[i]) {
+                                        picked.add(profile.items.get(i));
+                                    }
+                                }
+                                if (picked.isEmpty()) {
+                                    toast("Centang dulu postingan yang "
+                                            + "mau diunduh.");
+                                    return;
+                                }
+                                downloadProfileItems(profile, picked);
+                            }
+                        })
+                .setNeutralButton("Unduh semua",
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content.DialogInterface dialog,
+                                    int which) {
+                                downloadProfileItems(profile,
+                                        profile.items);
+                            }
+                        })
+                .setNegativeButton("Batal", null)
+                .show();
+    }
+
+    private void downloadProfileItems(ProfileScraper.Profile profile,
+                                      List<ProfileScraper.Item> items) {
+        requestDownloadPermissions();
+        boolean direct = !items.isEmpty() && items.get(0).direct;
+        if (direct) {
+            manager.startDirectBatch(profile.platform, profile.username,
+                    items);
+        } else {
+            List<String> urls = new ArrayList<>();
+            for (ProfileScraper.Item item : items) urls.add(item.url);
+            manager.startQueue(urls);
         }
     }
 
@@ -1290,6 +1594,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             shownHistoryVersion = manager.historyVersion;
             rebuildHistory();
         }
+        updateAudioBatchButton();
         if (shownLinkHistoryVersion != manager.linkHistoryVersion) {
             shownLinkHistoryVersion = manager.linkHistoryVersion;
             rebuildLinkHistory();
@@ -1499,7 +1804,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 new SimpleDateFormat("d MMM yyyy HH:mm", new Locale("id", "ID"));
         for (final HistoryStore.Entry entry : entries) {
             LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.VERTICAL);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
             row.setBackground(cardBackground());
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
@@ -1508,14 +1814,40 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             rowParams.bottomMargin = dp(8);
             row.setLayoutParams(rowParams);
 
+            if (entry.mime != null && entry.mime.startsWith("video/")
+                    && entry.uri != null && !entry.uri.isEmpty()) {
+                CheckBox check = new CheckBox(this);
+                check.setChecked(selectedHistoryUris.contains(entry.uri));
+                check.setContentDescription(
+                        "Pilih untuk ekstrak audio: " + entry.title);
+                check.setOnCheckedChangeListener(
+                        new CompoundButton.OnCheckedChangeListener() {
+                            @Override
+                            public void onCheckedChanged(
+                                    CompoundButton buttonView,
+                                    boolean isChecked) {
+                                if (isChecked) {
+                                    selectedHistoryUris.add(entry.uri);
+                                } else {
+                                    selectedHistoryUris.remove(entry.uri);
+                                }
+                                updateAudioBatchButton();
+                            }
+                        });
+                row.addView(check);
+            }
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
             TextView title = text(entry.title, 15, COLOR_TEXT);
             title.setMaxLines(2);
-            row.addView(title);
+            texts.addView(title);
             String detail = entry.platform
                     + (entry.format.isEmpty() ? "" : " • " + entry.format)
                     + " • " + format.format(new Date(entry.timeMillis))
                     + "\n" + entry.location;
-            row.addView(text(detail, 13, COLOR_MUTED));
+            texts.addView(text(detail, 13, COLOR_MUTED));
+            row.addView(texts, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1524,6 +1856,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             });
             historyContainer.addView(row);
         }
+    }
+
+    private void updateAudioBatchButton() {
+        if (audioBatchButton == null) return;
+        int count = selectedHistoryUris.size();
+        audioBatchButton.setText("Ekstrak audio terpilih (" + count + ")");
+        audioBatchButton.setEnabled(count > 0 && !manager.isBusy());
     }
 
     private void openHistoryEntry(HistoryStore.Entry entry) {
@@ -1674,7 +2013,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setBackgroundColor(Color.parseColor("#14181F"));
+        nav.setBackgroundColor(COLOR_NAV);
         nav.setPadding(dp(8), dp(6), dp(8), dp(6));
         String[] navLabels = {"Beranda", "Riwayat", "Pengaturan"};
         int[] navIcons = {R.drawable.ic_home, R.drawable.ic_history,
@@ -1805,6 +2144,68 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         spinnerParams.gravity = Gravity.CENTER_VERTICAL;
         buttonRow.addView(analyzeSpinner, spinnerParams);
         root.addView(buttonRow, rowParams);
+
+        // Banner clipboard (v1.7.0): tawaran analisis, bukan auto.
+        clipboardBanner = new LinearLayout(this);
+        clipboardBanner.setOrientation(LinearLayout.HORIZONTAL);
+        clipboardBanner.setGravity(Gravity.CENTER_VERTICAL);
+        clipboardBanner.setPadding(dp(12), dp(8), dp(6), dp(8));
+        clipboardBanner.setBackground(cardBackground());
+        clipboardBanner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams bannerParams = matchWrap();
+        bannerParams.topMargin = dp(12);
+        clipboardBannerText = text("", 14, COLOR_TEXT);
+        clipboardBanner.addView(clipboardBannerText,
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button bannerAnalyze = button("Analisis", true);
+        bannerAnalyze.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                onClipboardBannerClicked();
+            }
+        });
+        clipboardBanner.addView(bannerAnalyze);
+        Button bannerDismiss = button("\u2715", false);
+        bannerDismiss.setContentDescription("Tutup tawaran clipboard");
+        bannerDismiss.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                clipboardBanner.setVisibility(View.GONE);
+            }
+        });
+        clipboardBanner.addView(bannerDismiss);
+        root.addView(clipboardBanner, bannerParams);
+
+        // Jadwal unduh malam (v1.7.0).
+        LinearLayout scheduleRow = new LinearLayout(this);
+        scheduleRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams scheduleRowParams = matchWrap();
+        scheduleRowParams.topMargin = dp(10);
+        Button scheduleButton = button("Jadwalkan unduh", false);
+        scheduleButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onScheduleClicked(); }
+        });
+        LinearLayout.LayoutParams scheduleButtonParams =
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        scheduleButtonParams.rightMargin = dp(8);
+        scheduleRow.addView(scheduleButton, scheduleButtonParams);
+        scheduleCancelButton = button("Batalkan jadwal", false);
+        scheduleCancelButton.setVisibility(View.GONE);
+        scheduleCancelButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ScheduleStore.cancel(MainActivity.this);
+                refreshScheduleUi();
+                toast("Jadwal unduh dibatalkan.");
+            }
+        });
+        scheduleRow.addView(scheduleCancelButton,
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(scheduleRow, scheduleRowParams);
+        scheduleText = text("", 13, COLOR_MUTED);
+        scheduleText.setPadding(0, dp(6), 0, 0);
+        scheduleText.setVisibility(View.GONE);
+        root.addView(scheduleText);
 
         statusText = text("", 14, COLOR_MUTED);
         statusText.setPadding(0, dp(14), 0, 0);
@@ -2106,6 +2507,34 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         historyHeader.addView(clearButton);
         root.addView(historyHeader, headerParams);
 
+        audioBatchButton = button("Ekstrak audio terpilih (0)", false);
+        audioBatchButton.setEnabled(false);
+        LinearLayout.LayoutParams audioBatchParams = matchWrap();
+        audioBatchParams.topMargin = dp(10);
+        audioBatchButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                List<HistoryStore.Entry> picked = new ArrayList<>();
+                for (HistoryStore.Entry e : manager.history()) {
+                    if (selectedHistoryUris.contains(e.uri)) picked.add(e);
+                }
+                if (picked.isEmpty()) {
+                    toast("Centang dulu video di riwayat download.");
+                    return;
+                }
+                requestDownloadPermissions();
+                manager.startAudioBatch(picked);
+                selectedHistoryUris.clear();
+                shownHistoryVersion = -1;
+                refresh();
+            }
+        });
+        root.addView(audioBatchButton, audioBatchParams);
+        TextView audioBatchHint = text(
+                "Centang video hasil unduhan, lalu ekstrak audionya "
+                        + "jadi M4A sekaligus (antrean).", 13, COLOR_MUTED);
+        audioBatchHint.setPadding(0, dp(6), 0, 0);
+        root.addView(audioBatchHint);
+
         historyContainer = new LinearLayout(this);
         historyContainer.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams historyParams = matchWrap();
@@ -2122,7 +2551,46 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.addView(subtitle);
 
         LinearLayout general = settingsCard(root, R.drawable.ic_settings, "Umum",
-                "Server cadangan pihak ketiga");
+                "Tema & server cadangan pihak ketiga");
+        TextView themeLabel = text("Tema tampilan", 15, COLOR_TEXT);
+        themeLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        themeLabel.setPadding(0, dp(12), 0, dp(4));
+        general.addView(themeLabel);
+        RadioGroup themeGroup = new RadioGroup(this);
+        themeGroup.setOrientation(RadioGroup.HORIZONTAL);
+        final String[] themeModes = {"system", "light", "dark"};
+        String[] themeLabels = {"Ikuti sistem", "Terang", "Gelap"};
+        String currentTheme = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(KEY_THEME, "system");
+        for (int i = 0; i < themeModes.length; i++) {
+            RadioButton themeRadio = new RadioButton(this);
+            themeRadio.setId(3000 + i);
+            themeRadio.setText(themeLabels[i]);
+            themeRadio.setTextColor(COLOR_TEXT);
+            themeRadio.setTextSize(14);
+            themeGroup.addView(themeRadio);
+            if (themeModes[i].equals(currentTheme)) {
+                themeGroup.check(3000 + i);
+            }
+        }
+        themeGroup.setOnCheckedChangeListener(
+                new RadioGroup.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(RadioGroup group,
+                                                 int checkedId) {
+                        int index = checkedId - 3000;
+                        if (index < 0 || index >= themeModes.length) return;
+                        String mode = themeModes[index];
+                        String saved = getSharedPreferences(
+                                PREFS, MODE_PRIVATE)
+                                .getString(KEY_THEME, "system");
+                        if (mode.equals(saved)) return;
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                .putString(KEY_THEME, mode).apply();
+                        recreate();
+                    }
+                });
+        general.addView(themeGroup);
         final Switch thirdPartySwitch = new Switch(this);
         thirdPartySwitch.setText("Server pihak ketiga (FastDL/InDown/TikWM/Cobalt/Threadster/Spotisaver/dll)"
                 + " \u2014 link dikirim ke server mereka");
@@ -2300,9 +2768,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         // selama analisis berjalan).
         int normal = primary ? COLOR_ACCENT : COLOR_CARD;
         int pressed = primary ? Color.parseColor("#6F5EF0")
-                : Color.parseColor("#252B38");
+                : COLOR_PRESSED;
         int disabled = primary ? Color.parseColor("#4A4468")
-                : Color.parseColor("#14181F");
+                : COLOR_DISABLED;
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed},
                 roundedBg(pressed, primary));
@@ -2310,7 +2778,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 roundedBg(disabled, primary));
         states.addState(new int[]{}, roundedBg(normal, primary));
         button.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(Color.parseColor("#55FFFFFF")),
+                ColorStateList.valueOf(COLOR_RIPPLE),
                 states, null));
         button.setPadding(dp(14), dp(10), dp(14), dp(10));
         return button;
@@ -2334,7 +2802,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     /** Ripple di atas latar kartu (baris riwayat link bisa diketuk). */
     private RippleDrawable rippleBackground(GradientDrawable bg) {
         return new RippleDrawable(
-                ColorStateList.valueOf(Color.parseColor("#33FFFFFF")),
+                ColorStateList.valueOf(COLOR_RIPPLE),
                 bg, null);
     }
 

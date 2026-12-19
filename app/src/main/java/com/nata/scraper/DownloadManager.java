@@ -190,6 +190,180 @@ public final class DownloadManager {
         });
     }
 
+    /** Hasil muat profil untuk dialog centang (v1.7.0). */
+    public interface ProfileCallback {
+        void onProfile(ProfileScraper.Profile profile);
+        void onProfileError(String message);
+    }
+
+    public void loadProfile(final String url,
+                            final ProfileCallback callback) {
+        if (isBusy()) return;
+        analyzing = true;
+        messageText = "";
+        messageIsError = false;
+        statusText = "Mengambil daftar postingan profil\u2026";
+        notifyListeners();
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final ProfileScraper.Profile profile =
+                            ProfileScraper.fetch(url,
+                                    ThirdParty.isEnabled(context));
+                    recordLink(url, profile.platform,
+                            "Profil @" + profile.username,
+                            profile.username);
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            analyzing = false;
+                            statusText = "";
+                            notifyListeners();
+                            callback.onProfile(profile);
+                        }
+                    });
+                } catch (final Exception e) {
+                    recordLink(url, "Profil", "", "");
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            analyzing = false;
+                            statusText = "";
+                            messageText = e.getMessage() == null
+                                    ? "Profil tidak bisa diambil."
+                                    : e.getMessage();
+                            messageIsError = true;
+                            notifyListeners();
+                            callback.onProfileError(messageText);
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    /**
+     * Unduh batch media langsung dari profil IG (v1.7.0): item
+     * FastDL/InDown tidak punya shortcode, jadi URL medianya
+     * diunduh langsung berurutan tanpa analisis ulang.
+     */
+    public void startDirectBatch(final String platform,
+                                 final String username,
+                                 final List<ProfileScraper.Item> items) {
+        if (isBusy() || items == null || items.isEmpty()) return;
+        downloading = true;
+        queueRunning = true;
+        cancelled = false;
+        progressPercent = 0;
+        progressDetail = "";
+        messageText = "";
+        messageIsError = false;
+        downloadingTitle = "Profil @" + username;
+        statusText = "Mengunduh " + items.size() + " media dari profil @"
+                + username + "\u2026";
+        notifyListeners();
+        startService();
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                int ok = 0;
+                int failed = 0;
+                final List<MediaSaver.Result> savedAll = new ArrayList<>();
+                for (int i = 0; i < items.size(); i++) {
+                    if (cancelled) break;
+                    ProfileScraper.Item item = items.get(i);
+                    final int index = i;
+                    final int total = items.size();
+                    Models.ScrapeResult scraped =
+                            new Models.ScrapeResult(platform, item.url);
+                    scraped.username = username;
+                    scraped.title = item.title;
+                    Models.MediaOption option = new Models.MediaOption(
+                            item.title, item.url, item.kind, item.ext,
+                            false, item.referer);
+                    try {
+                        MediaSaver.Result saved = downloadOne(scraped,
+                                option,
+                                MediaSaver.fileBaseName(username, "",
+                                        "profil", index + 1),
+                                new ProgressSink() {
+                                    @Override
+                                    public void onProgress(int percent,
+                                                           String detail) {
+                                        int overall = percent >= 0
+                                                ? (index * 100 + percent)
+                                                        / total
+                                                : index * 100 / total;
+                                        updateProgress(overall,
+                                                "Media " + (index + 1)
+                                                        + " dari " + total
+                                                        + (detail.isEmpty()
+                                                                ? ""
+                                                                : " \u2022 "
+                                                                        + detail));
+                                    }
+                                });
+                        ok++;
+                        savedAll.add(saved);
+                        historyStore.add(new HistoryStore.Entry(
+                                item.title, platform,
+                                "Profil @" + username,
+                                System.currentTimeMillis(), saved.location,
+                                saved.uri.toString(), saved.mime));
+                        historyVersion++;
+                    } catch (Exception e) {
+                        if (cancelled
+                                || "Dibatalkan".equals(e.getMessage())) {
+                            break;
+                        }
+                        failed++;
+                    }
+                }
+                final int okCount = ok;
+                final int failCount = failed;
+                final boolean wasCancelled = cancelled;
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        downloading = false;
+                        queueRunning = false;
+                        progressPercent = wasCancelled ? -1 : 100;
+                        progressDetail = "";
+                        synchronized (lastSaved) {
+                            lastSaved.clear();
+                            lastSaved.addAll(savedAll);
+                        }
+                        if (wasCancelled) {
+                            statusText = "";
+                            messageText = "Unduhan profil dibatalkan. "
+                                    + okCount + " media sudah tersimpan.";
+                            messageIsError = false;
+                        } else if (failCount == 0) {
+                            statusText = "Selesai. " + okCount
+                                    + " media profil @" + username
+                                    + " tersimpan.";
+                            messageText = "";
+                            messageIsError = false;
+                        } else {
+                            statusText = "Selesai sebagian. " + okCount
+                                    + " berhasil, " + failCount + " gagal.";
+                            messageText = "";
+                            messageIsError = true;
+                        }
+                        notifyListeners();
+                        stopService();
+                        notifyDone("Unduhan profil selesai",
+                                okCount + " berhasil"
+                                        + (failCount > 0
+                                                ? ", " + failCount + " gagal"
+                                                : ""));
+                    }
+                });
+            }
+        });
+    }
+
     private Bitmap loadThumbnail(String thumbnailUrl) {
         if (thumbnailUrl == null || thumbnailUrl.isEmpty()) return null;
         try {
@@ -977,6 +1151,159 @@ public final class DownloadManager {
         } finally {
             activeConnection = null;
             conn.disconnect();
+        }
+    }
+
+    // -------------------------------------------------- ekstrak audio batch
+
+    /**
+     * Ekstrak audio batch (v1.7.0): video terpilih dari riwayat
+     * download diekstrak trek AAC-nya jadi M4A berurutan (antrean),
+     * disimpan ke Music/<folder>. Satu gagal tidak menghentikan
+     * sisanya; Batal menghentikan semuanya.
+     */
+    public void startAudioBatch(final List<HistoryStore.Entry> entries) {
+        if (isBusy() || entries == null || entries.isEmpty()) return;
+        downloading = true;
+        queueRunning = true;
+        cancelled = false;
+        progressPercent = 0;
+        progressDetail = "";
+        messageText = "";
+        messageIsError = false;
+        downloadingTitle = "Ekstrak audio " + entries.size() + " video";
+        statusText = "Mengekstrak audio dari " + entries.size()
+                + " video\u2026";
+        notifyListeners();
+        startService();
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                int ok = 0;
+                int failed = 0;
+                String firstError = "";
+                final List<MediaSaver.Result> savedAll = new ArrayList<>();
+                for (int i = 0; i < entries.size(); i++) {
+                    if (cancelled) break;
+                    HistoryStore.Entry entry = entries.get(i);
+                    final int index = i;
+                    final int total = entries.size();
+                    updateProgress(total > 0 ? index * 100 / total : -1,
+                            "Audio " + (index + 1) + "/" + total
+                                    + " \u2022 " + entry.title);
+                    File videoTemp = null;
+                    File audioTemp = null;
+                    try {
+                        File dir = tempDir();
+                        videoTemp = new File(dir, "batch-video.tmp");
+                        audioTemp = new File(dir, batchAudioName(entry));
+                        copyUriToFile(android.net.Uri.parse(entry.uri),
+                                videoTemp);
+                        if (cancelled) break;
+                        AudioExtractor.extract(videoTemp, audioTemp);
+                        MediaSaver.Result saved = MediaSaver.save(
+                                context, audioTemp, Models.Kind.AUDIO);
+                        savedAll.add(saved);
+                        historyStore.add(new HistoryStore.Entry(
+                                entry.title, entry.platform,
+                                "Audio M4A (ekstrak batch)",
+                                System.currentTimeMillis(), saved.location,
+                                saved.uri.toString(), saved.mime));
+                        historyVersion++;
+                        ok++;
+                    } catch (Exception e) {
+                        failed++;
+                        if (firstError.isEmpty()) {
+                            firstError = e.getMessage() == null
+                                    ? "gagal" : e.getMessage();
+                        }
+                    } finally {
+                        if (videoTemp != null && videoTemp.exists()) {
+                            videoTemp.delete();
+                        }
+                        if (audioTemp != null && audioTemp.exists()) {
+                            audioTemp.delete();
+                        }
+                    }
+                }
+                final int okCount = ok;
+                final int failCount = failed;
+                final boolean wasCancelled = cancelled;
+                final String error = firstError;
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        downloading = false;
+                        queueRunning = false;
+                        progressPercent = -1;
+                        progressDetail = "";
+                        synchronized (lastSaved) {
+                            lastSaved.clear();
+                            lastSaved.addAll(savedAll);
+                        }
+                        if (wasCancelled) {
+                            statusText = "";
+                            messageText = "Ekstrak audio dibatalkan. "
+                                    + okCount + " selesai sebelum batal.";
+                            messageIsError = true;
+                        } else if (failCount == 0) {
+                            statusText = "Selesai: " + okCount
+                                    + " audio M4A tersimpan di "
+                                    + MediaSaver.folderLabel(
+                                            context, Models.Kind.AUDIO)
+                                    + ".";
+                            messageText = "";
+                            messageIsError = false;
+                        } else {
+                            statusText = "Selesai: " + okCount + " berhasil, "
+                                    + failCount + " gagal.";
+                            messageText = error;
+                            messageIsError = true;
+                        }
+                        notifyListeners();
+                        stopService();
+                        notifyDone("Ekstrak audio selesai",
+                                okCount + " berhasil"
+                                        + (failCount > 0
+                                                ? ", " + failCount + " gagal"
+                                                : "")
+                                        + " \u2022 "
+                                        + MediaSaver.folderLabel(
+                                                context, Models.Kind.AUDIO));
+                    }
+                });
+            }
+        });
+    }
+
+    private String batchAudioName(HistoryStore.Entry entry) {
+        String base = entry.location == null ? "" : entry.location;
+        int slash = Math.max(base.lastIndexOf('/'),
+                base.lastIndexOf('\\'));
+        if (slash >= 0) base = base.substring(slash + 1);
+        int dot = base.lastIndexOf('.');
+        if (dot > 0) base = base.substring(0, dot);
+        if (base.isEmpty()) {
+            base = MediaSaver.fileBaseName("", "", entry.title);
+        }
+        return MediaSaver.sanitizeFileName(base + ".m4a");
+    }
+
+    private void copyUriToFile(android.net.Uri uri, File dest)
+            throws IOException {
+        InputStream in = context.getContentResolver().openInputStream(uri);
+        if (in == null) {
+            throw new IOException("File video tidak bisa dibuka lagi "
+                    + "(mungkin sudah dipindah/dihapus).");
+        }
+        try (InputStream input = in;
+             FileOutputStream out = new FileOutputStream(dest)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = input.read(buffer)) >= 0) {
+                if (cancelled) throw new IOException("Dibatalkan");
+                out.write(buffer, 0, read);
+            }
         }
     }
 
