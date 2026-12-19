@@ -19,7 +19,7 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.6.0 (versionCode 19)
+- Package: `com.nata.scraper`, versi 1.6.1 (versionCode 20)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±129 KB)
 - UI Bahasa Indonesia, tema gelap
@@ -161,12 +161,17 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     (ikon inisial generik, bukan logo resmi), tombol tempel/hapus
     di kolom tautan, Pengaturan berkategori (Umum/Unduhan/Tentang),
     riwayat pindah ke tab sendiri. Tetap Java native tanpa library.
-18. **Salin log** — kalau scraper patah, tombol ini menyalin log
+18. **Cek update anti-stuck (v1.6.1)** — cek rilis GitHub dengan
+    timeout pendek (total maks 15 detik), hasil akhir selalu tampil
+    (sudah terbaru / ada versi baru + tombol Unduh update / gagal +
+    sebab + tombol Coba lagi). Cadangan redirect `releases/latest`
+    bila API GitHub gagal/rate limit.
+19. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.6.0.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.6.1.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -233,9 +238,10 @@ menimpa versi lama tanpa uninstall.
   Spotify dan album Bandcamp diantrekan per track.
 - Jalur pihak ketiga bisa berubah/mati sewaktu-waktu dan tokennya
   kedaluwarsa; analisis lalu segera unduh.
-- **v1.6.0 belum terbukti di HP**: UI overhaul baru lulus build dari
-  komputer riset. Preview/kompres v1.5.0 juga belum dicoba di HP.
-  Foto IG yang ditempeli lagu menjadi video **tidak masuk**.
+- **v1.6.1 belum terbukti di HP**: perbaikan cek update baru lulus
+  build + uji endpoint dari komputer riset. UI v1.6.0 dan
+  preview/kompres v1.5.0 juga belum dicoba di HP. Foto IG yang
+  ditempeli lagu menjadi video **tidak masuk**.
 - **v1.4.0 sudah terbukti di HP**: 14 platform barunya dites di
   Galaxy A56 pada 18 Desember 2026 dan semuanya berhasil (14/14),
   termasuk Sfile, TeraBox, dan Pixeldrain. Jalur pihak ketiga tetap

@@ -84,6 +84,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private TextView folderHint;
     private TextView updateText;
     private Button updateDownloadButton;
+    private Button checkUpdateButton;
     private String updateUrl = "";
     private LinearLayout infoCard;
     private ImageView thumbnailView;
@@ -454,11 +455,27 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     }
 
     private void checkUpdate(final boolean manual) {
-        if (manual) toast("Mengecek update\u2026");
+        if (manual) {
+            toast("Mengecek update\u2026");
+            if (checkUpdateButton != null) {
+                checkUpdateButton.setEnabled(false);
+                checkUpdateButton.setText("Mengecek\u2026");
+            }
+            if (updateText != null) {
+                updateText.setText("Mengecek update ke GitHub\u2026");
+                updateText.setVisibility(View.VISIBLE);
+            }
+        }
         UpdateChecker.check(this, manual, new UpdateChecker.Callback() {
             @Override
             public void onResult(boolean newer, String latestVersion,
                                  String downloadUrl, String message) {
+                if (checkUpdateButton != null) {
+                    checkUpdateButton.setEnabled(true);
+                    checkUpdateButton.setText(
+                            latestVersion.isEmpty() && manual
+                                    ? "Coba lagi" : "Cek update");
+                }
                 if (newer) {
                     updateUrl = downloadUrl;
                     updateText.setText(message);
@@ -466,9 +483,16 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     updateDownloadButton.setVisibility(View.VISIBLE);
                     toast(message + " Lihat Pengaturan \u2192 Tentang.");
                 } else if (manual) {
+                    // Hasil akhir selalu kelihatan, bukan cuma toast
+                    // yang hilang: terbaru maupun gagal + sebabnya.
+                    updateUrl = "";
+                    updateText.setText(message);
+                    updateText.setVisibility(View.VISIBLE);
+                    updateDownloadButton.setVisibility(View.GONE);
                     toast(message);
                 }
-                // Cek otomatis yang gagal / sudah terbaru: diam saja.
+                // Cek otomatis yang gagal / sudah terbaru: diam saja,
+                // tapi timeout-nya pendek jadi tidak stuck di belakang.
             }
         });
     }
@@ -1510,7 +1534,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         updateParams.topMargin = dp(8);
         about.addView(updateDownloadButton, updateParams);
 
-        Button checkUpdateButton = button("Cek update", false);
+        checkUpdateButton = button("Cek update", false);
         checkUpdateButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

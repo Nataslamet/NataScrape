@@ -1,40 +1,49 @@
-# NataScrape v1.6.0
+# NataScrape v1.6.1
 
-UI overhaul gaya Mori + YTDLnis, atas permintaan Nata. Gayanya
-ditiru, aset/kode mereka tidak disalin. Tetap Java native tanpa
-library, ikon platform inisial generik (bukan logo resmi).
+Perbaikan cek update yang stuck, dari laporan Nata (19 Desember
+2026, masih v1.5.0): pencet **Cek update**, toast "Mengecek
+update..." tidak lanjut dan tidak ada hasil. Jadi: **bisa update
+lewat aplikasi** — tombolnya memang ada, tapi ceknya kelamaan.
 
-## Yang baru
+## Sebabnya
 
-- **Navigasi bawah** Beranda / Riwayat / Pengaturan ala YTDLnis.
-- **Beranda ala Mori**: header roda gigi + riwayat, judul + subjudul
-  "Simpan apa saja, dari mana saja.", kolom "Tautan media" dengan
-  tombol hapus, tombol Tempel + Analisis besar, lalu **grid kartu
-  21 platform** 2 kolom (ketuk kartu = petunjuk tempel link).
-  Kartu hasil tetap lengkap: thumbnail, pilihan kualitas, preview,
-  Download, unduh semua foto, bagikan, kompres 720p/480p, salin log.
-- **Riwayat** pindah ke tab sendiri: Riwayat Link + Riwayat
-  Download, ketuk link langsung analisis ulang di Beranda.
-- **Pengaturan berkategori ala Mori**: Umum (saklar server pihak
-  ketiga), Unduhan (folder simpan), Tentang & Bantuan (kredit
-  pembuat, link GitHub, cek update, versi).
-- Semua fungsi lama tetap: antrean banyak link, share intent dari
-  TikTok/aplikasi lain (langsung ke Beranda + analisis otomatis),
-  preview, kompres, audio saja, nama file
-  `username_judul_NataScrape`, cek update, folder simpan, riwayat.
+Jalur cek lama memakai HTTP umum aplikasi dengan timeout 20 detik
+connect + 40 detik read per hop, lalu cadangan redirect 15+15
+detik. Di jaringan lambat hasilnya bisa semenit lebih, toast-nya
+keburu hilang, dan tidak ada kabar hasil akhir.
+
+## Yang diperbaiki
+
+- Cek update sekarang punya koneksi sendiri yang pendek: API
+  GitHub maks ~5+5 detik, cadangan redirect `releases/latest`
+  maks ~5+5 detik, **total dibatasi 15 detik**.
+- Hasil akhir **selalu tampil** di Pengaturan → Tentang: "Sudah
+  versi terbaru", atau "Ada versi baru: NataScrape vX.Y.Z" +
+  tombol **Unduh update**, atau "Gagal cek update (sebab)" +
+  tombol **Coba lagi**.
+- Selama mengecek, tombol berubah jadi "Mengecek…" dan nonaktif,
+  jadi jelas prosesnya jalan dan tidak bisa ditumpuk.
+- Bila API GitHub gagal/kena rate limit (403), cadangan redirect
+  tetap jalan dan URL APK mengikuti pola rilis
+  `NataScrape-vX.Y.Z.apk`. Tombol Unduh update membuka browser
+  untuk mengunduh APK rilis itu.
+- Cek otomatis harian juga memakai timeout pendek yang sama,
+  jadi tidak diam-diam stuck di belakang.
 
 ## Catatan jujur
 
-- Platform/rantai cadangan tidak berubah dari v1.5.0. Data yang
-  terkirim saat cadangan dipakai tetap **link + alamat IP HP** ke
-  server layanan yang kepakai; saklarnya sekarang di Pengaturan
-  -> Umum.
-- **Belum terbukti di HP**: UI baru baru lulus build dari komputer
-  riset, belum dicoba di Galaxy A56.
+- Platform/rantai cadangan dan UI tidak berubah dari v1.6.0.
+  Data yang terkirim saat cadangan pihak ketiga dipakai tetap
+  **link + alamat IP HP** ke server layanan yang kepakai.
+- **Belum terbukti di HP**: baru lulus build + uji endpoint API
+  dan redirect GitHub dari komputer riset (19 Desember 2026,
+  API HTTP 200 tag v1.6.0, redirect 302 ke tag yang sama).
+  Coba pencet Cek update di Galaxy A56: hasilnya harus muncul
+  paling lama ~15 detik.
 
 ## File
 
-- `NataScrape-v1.6.0.apk` — universal (semua arsitektur CPU),
-  Android 8 ke atas, ±129 KB, ditandatangani keystore yang sama
-  dengan versi sebelumnya jadi bisa langsung menimpa instalasi
-  lama tanpa uninstall.
+- `NataScrape-v1.6.1.apk` — universal (semua arsitektur CPU),
+  Android 8 ke atas, ditandatangani keystore yang sama dengan
+  versi sebelumnya jadi bisa langsung menimpa instalasi lama
+  tanpa uninstall.
