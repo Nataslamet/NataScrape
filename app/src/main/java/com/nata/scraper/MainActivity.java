@@ -2,6 +2,7 @@ package com.nata.scraper;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -34,6 +35,8 @@ import android.widget.Switch;
 import android.widget.CompoundButton;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.MediaController;
+import android.widget.VideoView;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -71,6 +74,10 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Button downloadAllButton;
     private Button cancelButton;
     private Button shareButton;
+    private Button previewButton;
+    private VideoView previewView;
+    private Button compress720Button;
+    private Button compress480Button;
     private Button copyLogButton;
     private EditText folderInput;
     private TextView folderHint;
@@ -123,6 +130,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
     @Override
     protected void onPause() {
+        stopPreview();
         manager.removeListener(this);
         super.onPause();
     }
@@ -285,6 +293,112 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         } else {
             manager.analyze(urls.get(0));
         }
+    }
+
+    private Models.MediaOption selectedOption() {
+        Models.ScrapeResult result = manager.result;
+        if (result == null || result.options.isEmpty()) return null;
+        int checkedId = optionGroup.getCheckedRadioButtonId();
+        int index = checkedId >= 1000 ? checkedId - 1000 : 0;
+        if (index < 0 || index >= result.options.size()) index = 0;
+        return result.options.get(index);
+    }
+
+    private void stopPreview() {
+        if (previewView != null) {
+            try { previewView.stopPlayback(); } catch (Exception ignored) { }
+            previewView.setVisibility(View.GONE);
+        }
+    }
+
+    /** Preview opsi terpilih: video diputar, foto tampil besar. */
+    private void onPreviewClicked() {
+        Models.MediaOption option = selectedOption();
+        if (option == null) { toast("Analisis link-nya dulu ya."); return; }
+        if (option.kind == Models.Kind.IMAGE) {
+            showPhotoPreview(option);
+            return;
+        }
+        if (option.kind != Models.Kind.VIDEO || option.hls
+                || option.isComposite() || option.extractAudio
+                || (option.postBody != null && !option.postBody.isEmpty())) {
+            toast("Preview tidak tersedia untuk pilihan ini "
+                    + "(HLS/komposit/audio). Unduhannya tetap bisa.");
+            return;
+        }
+        try {
+            stopPreview();
+            java.util.Map<String, String> headers = new HashMap<>();
+            if (option.referer != null && !option.referer.isEmpty()) {
+                headers.put("Referer", option.referer);
+            }
+            if (option.userAgent != null && !option.userAgent.isEmpty()) {
+                headers.put("User-Agent", option.userAgent);
+            }
+            if (option.cookie != null && !option.cookie.isEmpty()) {
+                headers.put("Cookie", option.cookie);
+            }
+            previewView.setVisibility(View.VISIBLE);
+            MediaController controller = new MediaController(this);
+            controller.setAnchorView(previewView);
+            previewView.setMediaController(controller);
+            previewView.setOnErrorListener(
+                    new android.media.MediaPlayer.OnErrorListener() {
+                        @Override
+                        public boolean onError(android.media.MediaPlayer mp,
+                                               int what, int extra) {
+                            stopPreview();
+                            toast("Preview gagal diputar (server/codec). "
+                                    + "Coba Download saja.");
+                            return true;
+                        }
+                    });
+            previewView.setVideoURI(Uri.parse(option.url), headers);
+            previewView.requestFocus();
+            previewView.start();
+            toast("Memutar preview\u2026");
+        } catch (Exception e) {
+            stopPreview();
+            toast("Preview gagal: " + e.getMessage());
+        }
+    }
+
+    private void showPhotoPreview(final Models.MediaOption option) {
+        final String url = option.url;
+        toast("Memuat foto\u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    byte[] bytes = new Http().getBytes(url, option.referer);
+                    final Bitmap bitmap = BitmapFactory.decodeByteArray(
+                            bytes, 0, bytes.length);
+                    if (bitmap == null) throw new Exception("foto tidak terbaca");
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            Dialog dialog = new Dialog(MainActivity.this);
+                            ImageView image = new ImageView(MainActivity.this);
+                            image.setImageBitmap(bitmap);
+                            image.setAdjustViewBounds(true);
+                            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                            image.setBackgroundColor(Color.BLACK);
+                            image.setOnClickListener(new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    dialog.dismiss();
+                                }
+                            });
+                            dialog.setContentView(image);
+                            dialog.show();
+                        }
+                    });
+                } catch (final Exception e) {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            toast("Foto gagal dimuat: " + e.getMessage());
+                        }
+                    });
+                }
+            }
+        }).start();
     }
 
     /** Bagikan file hasil unduhan terakhir (satu atau banyak). */
@@ -466,12 +580,24 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     ? "Bagikan hasil (" + count + " file)"
                     : "Bagikan hasil");
         }
+        boolean canCompress = false;
+        synchronized (manager.lastSaved) {
+            canCompress = manager.lastSaved.size() == 1
+                    && manager.lastSaved.get(0).mime.startsWith("video/");
+        }
+        compress720Button.setVisibility(
+                canCompress && !busy ? View.VISIBLE : View.GONE);
+        compress480Button.setVisibility(
+                canCompress && !busy ? View.VISIBLE : View.GONE);
+        previewButton.setVisibility(
+                manager.result != null && !busy ? View.VISIBLE : View.GONE);
         copyLogButton.setVisibility(
                 manager.lastLog != null && !manager.lastLog.isEmpty()
                         ? View.VISIBLE : View.GONE);
 
         if (manager.result != shownResult) {
             shownResult = manager.result;
+            stopPreview();
             rebuildInfoCard();
         }
         infoCard.setVisibility(manager.result != null ? View.VISIBLE : View.GONE);
@@ -768,15 +894,17 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.setPadding(dp(20), dp(28), dp(20), dp(28));
         scroll.addView(root);
 
-        TextView title = text("NataScrape", 30, COLOR_TEXT);
+        TextView title = text("NataScrape", 34, COLOR_TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         TextView subtitle = text(
                 "Downloader scraping langsung dari HP. Kalau jalur langsung gagal, ada\n"
                         + "cadangan via server pihak ketiga \u2014 bisa dimatikan di bawah.\n"
-                        + "Didukung: TikTok, Instagram, X, Facebook publik, Pinterest, "
-                        + "Reddit, SoundCloud.\n"
-                        + "YouTube pakai NataDL ya.",
+                        + "21 platform: TikTok, Instagram, Threads, Spotify, X, "
+                        + "Facebook, Pinterest, Reddit, SoundCloud, Bandcamp, "
+                        + "Bilibili, Douyin, RedNote, Pixiv, TeraBox, file host, "
+                        + "YouTube audio saja.\n"
+                        + "Video YouTube pakai NataDL ya.",
                 14, COLOR_MUTED);
         subtitle.setPadding(0, dp(4), 0, dp(18));
         root.addView(subtitle);
@@ -915,6 +1043,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         thumbnailView.setAdjustViewBounds(true);
         thumbnailView.setMaxHeight(dp(220));
         thumbnailView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumbnailView.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onPreviewClicked(); }
+        });
         infoCard.addView(thumbnailView, matchWrap());
         infoTitle = text("", 17, COLOR_TEXT);
         infoTitle.setTypeface(Typeface.DEFAULT_BOLD);
@@ -935,6 +1066,20 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     }
                 });
         infoCard.addView(optionGroup);
+        previewView = new VideoView(this);
+        previewView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(240));
+        previewParams.topMargin = dp(10);
+        infoCard.addView(previewView, previewParams);
+        previewButton = button("Preview pilihan ini", false);
+        previewButton.setVisibility(View.GONE);
+        previewButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onPreviewClicked(); }
+        });
+        LinearLayout.LayoutParams previewButtonParams = matchWrap();
+        previewButtonParams.topMargin = dp(10);
+        infoCard.addView(previewButton, previewButtonParams);
         root.addView(infoCard, cardParams);
 
         downloadButton = button("Download", true);
@@ -982,6 +1127,30 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         LinearLayout.LayoutParams shareParams = matchWrap();
         shareParams.topMargin = dp(8);
         root.addView(shareButton, shareParams);
+
+        compress720Button = button("Kompres hasil ke 720p (file terpisah)", false);
+        compress720Button.setVisibility(View.GONE);
+        compress720Button.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                requestDownloadPermissions();
+                manager.startCompress(720);
+            }
+        });
+        LinearLayout.LayoutParams compress720Params = matchWrap();
+        compress720Params.topMargin = dp(8);
+        root.addView(compress720Button, compress720Params);
+
+        compress480Button = button("Kompres hasil ke 480p (file terpisah)", false);
+        compress480Button.setVisibility(View.GONE);
+        compress480Button.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                requestDownloadPermissions();
+                manager.startCompress(480);
+            }
+        });
+        LinearLayout.LayoutParams compress480Params = matchWrap();
+        compress480Params.topMargin = dp(8);
+        root.addView(compress480Button, compress480Params);
 
         progressSection = new LinearLayout(this);
         progressSection.setOrientation(LinearLayout.VERTICAL);
@@ -1162,9 +1331,16 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     }
 
     private GradientDrawable roundedBg(int color, boolean primary) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(12));
-        bg.setColor(color);
+        GradientDrawable bg;
+        if (primary && color == COLOR_ACCENT) {
+            bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{Color.parseColor("#8B7CFF"),
+                            Color.parseColor("#5E8BFF")});
+        } else {
+            bg = new GradientDrawable();
+            bg.setColor(color);
+        }
+        bg.setCornerRadius(dp(16));
         if (!primary) bg.setStroke(dp(1), COLOR_CARD_STROKE);
         return bg;
     }
@@ -1178,7 +1354,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
     private GradientDrawable cardBackground() {
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(18));
         bg.setColor(COLOR_CARD);
         bg.setStroke(dp(1), COLOR_CARD_STROKE);
         return bg;

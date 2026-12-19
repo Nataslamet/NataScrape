@@ -393,6 +393,89 @@ public final class DownloadManager {
         });
     }
 
+    /**
+     * Kompres video hasil unduhan terakhir (v1.5.0) ke sisi pendek
+     * maks targetShortSide (720/480). Hasil file terpisah berlabel
+     * _720p/_480p; file asli tidak dihapus/diubah.
+     */
+    public void startCompress(final int targetShortSide) {
+        if (isBusy()) return;
+        final MediaSaver.Result source;
+        synchronized (lastSaved) {
+            if (lastSaved.size() != 1
+                    || !lastSaved.get(0).mime.startsWith("video/")) return;
+            source = lastSaved.get(0);
+        }
+        downloading = true;
+        cancelled = false;
+        progressPercent = 0;
+        progressDetail = "";
+        messageText = "";
+        messageIsError = false;
+        downloadingTitle = source.fileName;
+        statusText = "Mengompres ke " + targetShortSide
+                + "p di HP\u2026 file asli tetap ada.";
+        notifyListeners();
+        startService();
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                File temp = null;
+                try {
+                    String base = source.fileName;
+                    int dot = base.lastIndexOf('.');
+                    if (dot > 0) base = base.substring(0, dot);
+                    temp = new File(tempDir(),
+                            base + "_" + targetShortSide + "p.mp4");
+                    VideoCompressor.compress(context, source.uri, temp,
+                            targetShortSide,
+                            new VideoCompressor.Progress() {
+                                @Override
+                                public boolean onProgress(int percent,
+                                                          String stage) {
+                                    updateProgress(percent, stage);
+                                    return !cancelled;
+                                }
+                            });
+                    if (cancelled) throw new IOException("Dibatalkan");
+                    if (temp.length() == 0) {
+                        throw new IOException("Hasil kompres kosong");
+                    }
+                    final MediaSaver.Result saved = MediaSaver.save(
+                            context, temp, Models.Kind.VIDEO);
+                    historyStore.add(new HistoryStore.Entry(saved.fileName,
+                            "Kompres " + targetShortSide + "p",
+                            "MP4 hasil kompres di HP",
+                            System.currentTimeMillis(), saved.location,
+                            saved.uri.toString(), saved.mime));
+                    synchronized (lastSaved) {
+                        lastSaved.clear();
+                        lastSaved.add(saved);
+                    }
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            downloading = false;
+                            progressPercent = 100;
+                            progressDetail = "";
+                            statusText = "Kompres selesai. Tersimpan di "
+                                    + saved.location
+                                    + " (file asli tetap ada).";
+                            historyVersion++;
+                            notifyListeners();
+                            stopService();
+                            notifyDone("Kompres selesai", saved.location);
+                        }
+                    });
+                } catch (final Exception e) {
+                    finishDownloadError(e);
+                } finally {
+                    if (temp != null && temp.exists()) temp.delete();
+                }
+            }
+        });
+    }
+
     private void finishDownloadError(final Exception e) {
         final boolean wasCancelled = cancelled
                 || "Dibatalkan".equals(e.getMessage());

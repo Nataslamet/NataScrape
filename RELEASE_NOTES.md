@@ -1,49 +1,49 @@
-# NataScrape v1.4.0
+# NataScrape v1.5.0
 
-Jalur tambahan dari repo coflyn/scrapr (MIT), atas permintaan Nata:
-"tambahin itu ke apk gw". Endpoint publiknya dipelajari lalu
-diimplementasikan ulang secara orisinal di Java — bukan menyalin
-kode Node-nya. Hanya metode yang terbukti dari komputer riset
-18 Desember 2026 yang dipasang.
+Semua saran sekaligus, atas permintaan Nata ("semuanya garap aja") —
+dengan satu pengecualian jujur di bawah.
 
 ## Yang baru
 
-- **Platform baru**: Threads (Threadster), Spotify (Spotisaver),
-  Bandcamp (langsung 128kbps + BandcampDownloader 320kbps),
-  Bilibili (langsung), Douyin (langsung), RedNote/Xiaohongshu
-  (langsung), Pixiv (ajax/oEmbed + proxy bila perlu), TeraBox
-  (Sechno), dan resolver file host MediaFire, Sfile, Pixeldrain,
-  Catbox, Google Drive.
-- **YouTube audio saja** via YTMP3.gg/Convert1s (MP3 128kbps).
-  Untuk video YouTube tetap pakai NataDL.
-- **Server ekor rantai lama**: TikTok SSSTik, Facebook SnapSave,
-  X TVD/Tweeload/SaveTWT, Reddit RapidSave — dicoba setelah server lama gagal.
-- Antrean, nama file `username_judul_NataScrape`, saklar pihak
-  ketiga, label nama server, dan pilihan audio saja berlaku
-  konsisten untuk platform baru. Album/playlist Spotify dan album
-  Bandcamp diantrekan per track; file host masuk folder Downloads.
+- **Preview sebelum unduh**: tombol "Preview pilihan ini" di kartu
+  hasil memutar video hasil analisis di dalam aplikasi
+  (VideoView + kontrol putar, header Referer/UA/cookie sesi ikut);
+  foto pilihan tampil besar dalam dialog (ketuk thumbnail juga
+  bisa). HLS/komposit/audio-saja tidak bisa di-preview dan
+  pesannya jelas; preview gagal tidak menghalangi unduhan.
+- **Kompres video hasil unduhan**: tombol "Kompres hasil ke 720p"
+  dan "Kompres hasil ke 480p" muncul setelah unduh satu video.
+  Transcode H.264 di HP (sisi pendek maks 720/480, tanpa upscale),
+  audio AAC disalin / non-AAC di-transcode ke AAC, progres +
+  tombol Batal + watchdog 20 detik anti-stuck. Hasil file
+  terpisah berlabel `_720p`/`_480p`; file asli tidak dihapus.
+- **Tampilan + ikon baru**: ikon adaptive baru (lensa ungu-biru +
+  panah download, termasuk monochrome/themed icon), tombol utama
+  gradasi ungu-biru, kartu lebih membulat, subjudul diperbarui
+  jadi 21 platform. Tetap Java native tanpa library.
+- **README dikoreksi**: 21 platform, 14/14 platform baru v1.4.0
+  terbukti di Galaxy A56 (18 Desember 2026 malam).
 
 ## Catatan jujur
 
-- Platform yang hanya bisa lewat pihak ketiga (Threads, Spotify,
-  TeraBox, YouTube audio, Bandcamp 320kbps, ekor rantai) mengirim
-  **link + alamat IP HP** ke server layanan itu. Matikan saklar
-  cadangan pihak ketiga kalau tidak mau; platform itu akan menolak
-  dengan pesan jelas.
-- **Apple Music tidak dipasang**: jalurnya (AplMate) memakai bypass
-  Turnstile. Metode bypass captcha/Turnstile/headless lain juga
-  dilewati (Spotify Spotmate/SoundLoaders/SpotiDown, SnapTik/
-  PinDown challenge, KlickAud verify, Krakenfiles Turnstile, Douyin WAF solver).
-- Bandcamp langsung hanya preview MP3 128kbps. Bilibili tanpa login
-  bisa turun kualitas; label mengikuti kualitas nyata. Spotify
-  klaim 320kbps dari layanan belum terverifikasi. Token beberapa
-  layanan kedaluwarsa — analisis lalu segera unduh.
-- **Belum terbukti di HP**: semua jalur baru baru terbukti dari
-  komputer riset, belum dicoba di Galaxy A56.
+- **Foto IG + lagu jadi video TIDAK masuk rilis ini.** Bagian itu
+  tidak bisa dilanjutkan kali ini, jadi tidak ada klaim fitur
+  tersebut di v1.5.0. Fitur lain tetap jalan.
+- Kompres menampung sampel hasil di memori sebelum mux: video
+  sangat panjang bisa berat/gagal di HP; file asli tetap aman.
+- Preview bergantung server/codec: sebagian URL bisa menolak
+  diputar walau unduhannya jalan.
+- **Belum terbukti di HP**: preview, kompres, dan tampilan baru
+  baru lulus build + harness logika kompres (4/4) dari komputer
+  riset, belum dicoba di Galaxy A56.
+- Platform/rantai cadangan tidak berubah dari v1.4.0. Data yang
+  terkirim saat cadangan dipakai tetap **link + alamat IP HP**
+  ke server layanan yang kepakai; saklar di layar utama
+  mematikan semuanya.
 
 ## File
 
-- `NataScrape-v1.4.0.apk` — universal (semua arsitektur CPU),
-  Android 8 ke atas, ditandatangani keystore yang sama dengan
-  versi sebelumnya jadi bisa langsung menimpa instalasi lama
-  tanpa uninstall.
+- `NataScrape-v1.5.0.apk` — universal (semua arsitektur CPU),
+  Android 8 ke atas, ±125 KB, ditandatangani keystore yang sama
+  dengan versi sebelumnya jadi bisa langsung menimpa instalasi
+  lama tanpa uninstall.

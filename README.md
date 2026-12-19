@@ -19,16 +19,18 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.4.0 (versionCode 17)
+- Package: `com.nata.scraper`, versi 1.5.0 (versionCode 18)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
-  tanpa native library, ukuran ±117 KB)
+  tanpa native library, ukuran ±125 KB)
 - UI Bahasa Indonesia, tema gelap
 - Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
 
 ## Platform yang didukung
 
-Berdasarkan uji dari komputer riset 18 Desember 2026 (satu link publik
-per metode, media hanya dicek Range/HEAD). Jalur langsung dicoba dulu
+Total **21 platform**. Berdasarkan uji dari komputer riset 18 Desember
+2026 (satu link publik per metode, media hanya dicek Range/HEAD),
+lalu 14 platform baru v1.4.0 dites langsung di Galaxy A56 pada malam
+18 Desember 2026 dan semuanya berhasil (14/14). Jalur langsung dicoba dulu
 bila ada; jalur pihak ketiga hanya jalan bila saklarnya nyala dan
 hasilnya dilabeli nama layanannya:
 
@@ -141,12 +143,25 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     pilihan **Audio saja (M4A, diekstrak dari video di HP)**: trek
     audio diekstrak tanpa transcode. Hanya bisa bila codec-nya AAC
     dan videonya memang punya trek audio; selain itu error-nya jujur.
-14. **Salin log** — kalau scraper patah, tombol ini menyalin log
+14. **Preview sebelum unduh** — tombol Preview pilihan ini memutar
+    video hasil analisis di dalam aplikasi (bila URL/codec-nya bisa
+    diputar; HLS/komposit/audio tidak bisa di-preview) dan menampilkan
+    foto pilihan dalam ukuran besar (ketuk thumbnail juga bisa).
+    Preview gagal tidak menghalangi unduhan.
+15. **Kompres video hasil unduhan** — setelah unduh video, ada tombol
+    Kompres hasil ke 720p/480p: transcode H.264 di HP (progres, bisa
+    dibatalkan, watchdog anti-stuck), hasil file terpisah berlabel
+    `_720p`/`_480p`, file asli tidak dihapus. Video sangat panjang
+    bisa berat karena sampel hasil ditampung di memori sebelum mux.
+16. **Tampilan + ikon baru (v1.5.0)** — ikon adaptive baru (termasuk
+    monochrome/themed icon), tombol utama gradasi ungu-biru, kartu
+    lebih membulat, tetap Java native tanpa library.
+17. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.4.0.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.5.0.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -213,8 +228,14 @@ menimpa versi lama tanpa uninstall.
   Spotify dan album Bandcamp diantrekan per track.
 - Jalur pihak ketiga bisa berubah/mati sewaktu-waktu dan tokennya
   kedaluwarsa; analisis lalu segera unduh.
-- **v1.4.0 belum terbukti di HP**: platform/server baru baru terbukti
-  dari komputer riset, belum dicoba di Galaxy A56.
+- **v1.5.0 belum terbukti di HP**: preview, kompres, dan tampilan
+  baru baru lulus build + harness logika kompres dari komputer riset.
+  Foto IG yang ditempeli lagu menjadi video **tidak masuk rilis ini**.
+- **v1.4.0 sudah terbukti di HP**: 14 platform barunya dites di
+  Galaxy A56 pada 18 Desember 2026 dan semuanya berhasil (14/14),
+  termasuk Sfile, TeraBox, dan Pixeldrain. Jalur pihak ketiga tetap
+  bisa berubah sewaktu-waktu, jadi hasil tes itu bukan jaminan
+  selamanya.
 
 ## Privasi
 
