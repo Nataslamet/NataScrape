@@ -1,45 +1,60 @@
 package com.nata.scraper;
 
+import android.app.DownloadManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.Settings;
+import android.provider.MediaStore;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Unduh + install update di dalam aplikasi (v1.6.2, disesuaikan
- * v1.6.3), tanpa mampir Chrome. APK rilis GitHub diunduh ke cache
+ * Unduh update di dalam aplikasi (v1.6.2), jalur install
+ * diperbaiki di v1.7.1. APK rilis GitHub diunduh ke cache
  * internal dengan progres + batal, diverifikasi (ukuran, magic
  * ZIP, package name dan versi dari PackageManager), lalu
- * installer Android dibuka lewat ACTION_VIEW + content URI
- * ApkProvider.
+ * disalin ke folder Download publik dan pengguna diarahkan
+ * membuka daftar Unduhan/File HP untuk mengetuk file-nya.
  *
- * Sejak v1.6.3 aplikasi TIDAK lagi mendeklarasikan izin
- * REQUEST_INSTALL_PACKAGES: izin sensitif itu memicu Play
- * Protect "Aplikasi berbahaya diblokir" di Galaxy A56 Nata
- * (19 Des 2026). Tanpa izin itu, alur sistem installer yang
- * meminta izin "install aplikasi tidak dikenal" untuk
- * NataScrape bila perlu. Diharapkan peringatan Play Protect
- * turun ke level scan biasa, tapi itu tidak bisa dijamin dari
- * sini; hanya tes di HP yang membuktikan. Satu-satunya cara
- * menghilangkan peringatan total adalah lewat Play Store.
+ * Kenapa tidak langsung ACTION_VIEW dari NataScrape: sejak
+ * v1.6.3 aplikasi TIDAK mendeklarasikan izin
+ * REQUEST_INSTALL_PACKAGES karena izin sensitif itu memicu
+ * Play Protect "Aplikasi berbahaya diblokir" di Galaxy A56
+ * Nata (19 Des 2026). Tanpa deklarasi itu NataScrape juga
+ * tidak muncul di daftar "install aplikasi tidak dikenal"
+ * (terbukti di HP Nata 19 Des 14:06 WIB saat update v1.7.0),
+ * jadi installer yang dibuka langsung dari NataScrape buntu:
+ * Android hanya mengizinkan aplikasi yang mendeklarasikan
+ * izin itu + diaktifkan pengguna per aplikasi.
+ *
+ * Jalur v1.7.1: sumber install digeser ke aplikasi
+ * Unduhan/File bawaan HP, yang memang mendeklarasikan izin
+ * itu dan ada di daftar (di HP Nata: "File Saya"). Pengguna
+ * mengetuk NataScrape-vX.Y.Z.apk di folder Download; bila
+ * diminta, aktifkan izin untuk aplikasi File/Unduhan itu
+ * sekali, kembali, ketuk file-nya lagi. Play Protect tetap
+ * bisa minta scan manual, itu normal di luar Play Store.
  */
 public final class UpdateInstaller {
 
     public interface Callback {
         void onProgress(long downloaded, long total);
-        void onDownloaded(File apkFile);
+        void onDownloaded(File apkFile, String publicName);
         void onError(String message, boolean cancelled);
     }
 
@@ -59,21 +74,9 @@ public final class UpdateInstaller {
         cancelRequested = true;
     }
 
-    /** Buka pengaturan "install aplikasi tidak dikenal" NataScrape. */
-    public static Intent unknownSourcesIntent(Context context) {
-        Intent intent = new Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:" + context.getPackageName()));
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return intent;
-    }
-
-    /** Intent installer Android untuk APK di cache internal. */
-    public static Intent installIntent(File apkFile) {
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(ApkProvider.uriFor(apkFile),
-                "application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    /** Buka daftar Unduhan bawaan HP (sumber install-nya aplikasi File). */
+    public static Intent openDownloadsIntent() {
+        Intent intent = new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return intent;
     }
@@ -118,7 +121,8 @@ public final class UpdateInstaller {
                         throw new IllegalStateException(
                                 "file update tidak bisa disiapkan");
                     }
-                    postDownloaded(callback, target);
+                    String publicName = copyToPublicDownloads(app, target);
+                    postDownloaded(callback, target, publicName);
                 } catch (Throwable t) {
                     if (part != null && part.exists()) part.delete();
                     if (cancelRequested) {
@@ -133,6 +137,113 @@ public final class UpdateInstaller {
                 }
             }
         }).start();
+    }
+
+    /**
+     * Salin APK terverifikasi ke folder Download publik supaya
+     * bisa dibuka dari aplikasi Unduhan/File HP. Mengembalikan
+     * nama file publiknya (bisa beda bila MediaStore mengganti
+     * nama karena bentrok).
+     */
+    private static String copyToPublicDownloads(Context context, File apk)
+            throws Exception {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return copyViaMediaStore(context, apk);
+        }
+        File dir = Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS);
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IllegalStateException(
+                    "folder Download tidak bisa dibuka");
+        }
+        File dest = new File(dir, apk.getName());
+        try (InputStream in = new FileInputStream(apk);
+             OutputStream out = new FileOutputStream(dest)) {
+            copyStream(in, out);
+        }
+        MediaScannerConnection.scanFile(context,
+                new String[]{dest.getAbsolutePath()},
+                new String[]{"application/vnd.android.package-archive"},
+                null);
+        return dest.getName();
+    }
+
+    private static String copyViaMediaStore(Context context, File apk)
+            throws Exception {
+        Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+        // Hapus salinan lama milik aplikasi ini dengan nama sama
+        // supaya daftar Unduhan tidak penuh versi basi.
+        try (Cursor cursor = context.getContentResolver().query(
+                collection,
+                new String[]{MediaStore.MediaColumns._ID},
+                MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                new String[]{apk.getName()}, null)) {
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    long id = cursor.getLong(0);
+                    try {
+                        context.getContentResolver().delete(
+                                Uri.withAppendedPath(collection,
+                                        String.valueOf(id)), null, null);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, apk.getName());
+        values.put(MediaStore.MediaColumns.MIME_TYPE,
+                "application/vnd.android.package-archive");
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                Environment.DIRECTORY_DOWNLOADS);
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = context.getContentResolver().insert(collection, values);
+        if (uri == null) {
+            throw new IllegalStateException(
+                    "folder Download menolak file update");
+        }
+        try {
+            try (InputStream in = new FileInputStream(apk);
+                 OutputStream out = context.getContentResolver()
+                         .openOutputStream(uri)) {
+                if (out == null) {
+                    throw new IllegalStateException(
+                            "file update tidak bisa ditulis ke Download");
+                }
+                copyStream(in, out);
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            context.getContentResolver().update(uri, done, null, null);
+        } catch (Exception e) {
+            try {
+                context.getContentResolver().delete(uri, null, null);
+            } catch (Exception ignored) {
+            }
+            throw e;
+        }
+        String name = apk.getName();
+        try (Cursor cursor = context.getContentResolver().query(uri,
+                new String[]{MediaStore.MediaColumns.DISPLAY_NAME},
+                null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                String actual = cursor.getString(0);
+                if (actual != null && !actual.isEmpty()) name = actual;
+            }
+        } catch (Exception ignored) {
+        }
+        return name;
+    }
+
+    private static void copyStream(InputStream in, OutputStream out)
+            throws Exception {
+        byte[] buffer = new byte[64 * 1024];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+        }
+        out.flush();
     }
 
     private static long downloadTo(String url, File part,
@@ -276,11 +387,12 @@ public final class UpdateInstaller {
     }
 
     private static void postDownloaded(final Callback callback,
-                                       final File file) {
+                                       final File file,
+                                       final String publicName) {
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override
             public void run() {
-                callback.onDownloaded(file);
+                callback.onDownloaded(file, publicName);
             }
         });
     }

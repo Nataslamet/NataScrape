@@ -1,74 +1,70 @@
-# NataScrape v1.7.0
+# NataScrape v1.7.1
 
-Enam fitur sekaligus, atas permintaan Nata ("Gas semuanya",
-19 Desember 2026). Keenamnya masuk; batas tiap fitur ditulis
-jujur di bawah.
+Perbaiki update di dalam aplikasi yang buntu, dari laporan Nata
+(19 Desember 2026 14:06 WIB, masih v1.6.4): update v1.7.0
+terunduh, tombol Install update membuka daftar "install aplikasi
+tidak dikenal", tapi **NataScrape tidak ada di daftar itu**
+(yang ada Chrome, Mori, File Saya, dll), jadi update tidak bisa
+selesai.
 
-## Yang baru
+## Sebabnya
 
-- **Tema Terang/Gelap/Ikuti sistem**: pilihan di Pengaturan →
-  Umum, default mengikuti tema HP. Semua layar dan dialog
-  mengikuti palet yang dipilih.
-- **Banner clipboard**: buka aplikasi dengan link platform
-  didukung di clipboard, muncul banner "Link dari clipboard
-  terdeteksi" dengan tombol Analisis dan tombol tutup. Tidak
-  auto-analisis diam-diam, dan link yang sama tidak ditawari
-  dua kali.
-- **Unduh dari profil**: tempel link profil TikTok/Instagram
-  lalu tekan Analisis. Muncul dialog centang postingan terbaru;
-  unduh yang dipilih atau Unduh semua, antre kualitas terbaik.
-  TikTok 10 video terbaru direct dari halaman embed profil;
-  Instagram ±22 media lewat FastDL/InDown.
-- **Jadwal unduh malam**: isi link (boleh banyak), tombol
-  **Jadwalkan unduh**, pilih jam. Antrean jalan sendiri pada jam
-  itu walau aplikasi ditutup, ada notifikasi saat mulai dan
-  selesai, bisa dibatalkan, dan jadwal dipasang ulang setelah
-  HP restart. Bila aplikasi lagi sibuk, jadwal digeser 10 menit.
-- **Ekstrak audio batch**: di Riwayat Download, centang beberapa
-  video hasil unduhan lalu **Ekstrak audio terpilih**: trek AAC
-  diekstrak jadi M4A berurutan ke `Music/NataScrape` dengan
-  progres dan ringkasan sukses/gagal.
-- **Widget layar utama**: widget NataScrape berisi tombol
-  **Tempel & Analisis** (membuka aplikasi dan menganalisis link
-  di clipboard; banyak link masuk antrean) dan **Buka aplikasi**.
-  Tambahkan lewat menu widget layar utama HP.
+Sejak v1.6.3 aplikasi tidak lagi mendeklarasikan izin
+`REQUEST_INSTALL_PACKAGES`, karena izin sensitif itu memicu
+Play Protect "Aplikasi berbahaya diblokir" di Galaxy A56.
+Tapi Android hanya menampilkan aplikasi yang mendeklarasikan
+izin itu di daftar "install aplikasi tidak dikenal", dan hanya
+aplikasi yang mendeklarasikan + diaktifkan pengguna yang boleh
+meminta install. Jadi installer yang dibuka langsung dari
+NataScrape memang buntu — bukan bug tombolnya.
+
+## Yang diperbaiki
+
+- **Sumber install digeser ke aplikasi Unduhan/File HP.**
+  Tombol **Unduh update** tetap mengunduh APK rilis GitHub di
+  dalam aplikasi (progres + batal) dan memverifikasinya
+  (ukuran, magic ZIP, package name, versi), lalu menyalinnya
+  ke folder **Download** publik dan membuka daftar
+  Unduhan/File HP. Ketuk `NataScrape-vX.Y.Z.apk` di sana untuk
+  install; bila diminta izin "install aplikasi tidak dikenal",
+  aktifkan untuk aplikasi Unduhan/File itu (di Galaxy: File
+  Saya) sekali, kembali, ketuk file-nya lagi.
+- Tombol sesudah terunduh jadi **Buka folder Download** (bukan
+  "Install update" yang buntu), dan teks petunjuk di aplikasi
+  menyebut nama file persisnya.
+- **Izin `REQUEST_INSTALL_PACKAGES` tetap tidak dikembalikan**,
+  jadi peringatan Play Protect tidak naik lagi ke "berbahaya
+  diblokir" gara-gara izin itu. Trade-off jujurnya: install
+  update sekarang butuh satu ketukan ekstra di daftar Unduhan,
+  dan izin install diberikan ke aplikasi File/Unduhan, bukan
+  ke NataScrape. Satu-satunya jalur install langsung dari
+  dalam NataScrape adalah mengembalikan izin itu, dengan
+  risiko peringatan Play Protect galak lagi — jalur itu
+  sengaja tidak diambil.
+- Cadangan **Unduh lewat browser** tetap ada.
 
 ## Catatan jujur
 
-- **Unduh dari profil, batasnya**: terbukti dari komputer riset
-  19 Desember 2026 pada akun resmi @tiktok (embed profil: 10
-  video + cover, media Range 206) dan @instagram (FastDL/InDown:
-  22 media = 16 video + 6 foto, Range 206). TikTok mentok 10
-  video terbaru tanpa pagination/tanggal; Instagram tanpa
-  caption/tanggal/shortcode dan butuh saklar pihak ketiga nyala
-  (link profil + IP terkirim ke FastDL/InDown, seperti cadangan
-  IG biasa). Akun kecil/privat/dibatasi belum terbukti; jalur
-  embed dan layanan pihak ketiga bisa berubah sewaktu-waktu.
-  Tidak ada login, captcha bypass, atau tanda tangan API
-  aplikasi yang dipakai.
-- Jadwal memakai alarm hemat baterai tanpa izin exact-alarm,
-  jadi mulai bisa bergeser beberapa menit dari jam pilihan.
-  HP yang mati total saat jam jadwal: antrean dijalankan segera
-  setelah HP menyala lagi.
-- Ekstrak audio batch hanya untuk video riwayat yang trek
-  audionya AAC dan filenya masih ada; selain itu gagal per item
-  dengan sebab di ringkasan.
-- Platform/rantai cadangan tidak berubah dari v1.6.4. Data yang
-  terkirim saat cadangan pihak ketiga dipakai tetap
+- **Install v1.7.1 ini manual sekali**: versi lama (≤v1.7.0)
+  masih memakai jalur installer langsung yang buntu, jadi
+  pasang v1.7.1 dari file APK ini (ketuk di File
+  Saya/browser). Update **berikutnya** baru jalan lewat jalur
+  folder Download di atas.
+- Play Protect tetap bisa meminta scan manual saat install.
+  Itu kebijakan Google untuk APK di luar Play Store dan tidak
+  bisa dihilangkan dari sisi aplikasi.
+- Platform/rantai cadangan/UI lain tidak berubah dari v1.7.0.
+  Data yang terkirim saat cadangan pihak ketiga dipakai tetap
   **link + alamat IP HP** ke server layanan yang kepakai.
-  Tanpa izin `REQUEST_INSTALL_PACKAGES` (tetap dicabut sejak
-  v1.6.3); izin baru hanya `RECEIVE_BOOT_COMPLETED` untuk
-  memasang ulang jadwal setelah restart.
-- **Belum terbukti di HP**: enam fitur ini baru lulus build dari
-  komputer riset, belum dicoba di Galaxy A56. Tesnya: ganti tema
-  di Pengaturan, copy link lalu buka aplikasi (banner muncul),
-  jadwalkan unduh 2 menit lagi lalu tutup aplikasi, centang dua
-  video riwayat dan ekstrak audio, tambah widget di layar
-  utama, dan coba satu link profil TikTok/IG.
+- **Belum terbukti di HP**: jalur folder Download baru lulus
+  build dari komputer riset, belum dicoba di Galaxy A56.
+  Tesnya: setelah v1.7.1 terpasang, tunggu rilis berikutnya
+  lalu Pengaturan → Tentang → Cek update → Unduh update →
+  ketuk file APK-nya di daftar Unduhan.
 
 ## File
 
-- `NataScrape-v1.7.0.apk` — universal (semua arsitektur CPU),
+- `NataScrape-v1.7.1.apk` — universal (semua arsitektur CPU),
   Android 8 ke atas, ±161 KB, ditandatangani keystore yang sama
   dengan versi sebelumnya jadi bisa langsung menimpa instalasi
   lama tanpa uninstall.

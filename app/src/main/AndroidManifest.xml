@@ -10,9 +10,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Update di dalam aplikasi TANPA izin
          REQUEST_INSTALL_PACKAGES (dicabut di v1.6.3 karena memicu
-         Play Protect "Aplikasi berbahaya diblokir"): APK dibuka
-         lewat ACTION_VIEW, alur sistem yang meminta izin
-         "install aplikasi tidak dikenal" bila perlu. -->
+         Play Protect "Aplikasi berbahaya diblokir"). Tanpa
+         deklarasi itu NataScrape tidak muncul di daftar "install
+         aplikasi tidak dikenal" (terbukti 19 Des 2026), jadi
+         sejak v1.7.1 APK update disalin ke folder Download dan
+         dibuka dari aplikasi Unduhan/File HP sebagai sumber
+         install. -->
     <!-- Hanya untuk Android lama (API <= 28). Android 10+ memakai MediaStore. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -50,8 +53,8 @@
             </intent-filter>
         </activity>
 
-        <!-- File APK update dari cache internal untuk installer
-             Android. Tidak diekspor; hanya lewat izin URI sementara. -->
+        <!-- Provider file internal (sisa jalur installer v1.6.2).
+             Tidak diekspor; hanya lewat izin URI sementara. -->
         <provider
             android:name=".ApkProvider"
             android:authorities="com.nata.scraper.fileprovider"

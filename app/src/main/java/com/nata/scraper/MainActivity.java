@@ -121,7 +121,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private String updateUrl = "";
     private String updateVersion = "";
     private java.io.File pendingUpdateApk;
-    private boolean awaitingInstallPermission = false;
+    private String pendingUpdatePublicName = "";
     private LinearLayout infoCard;
     private ImageView thumbnailView;
     private TextView infoTitle;
@@ -174,16 +174,6 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         checkClipboardBanner();
         refreshScheduleUi();
         refresh();
-        // Balik dari pengaturan izin install: kalau APK update
-        // sudah terunduh, coba buka installer-nya lagi. Sejak
-        // v1.6.3 tidak ada izin REQUEST_INSTALL_PACKAGES, jadi
-        // tidak ada canRequestPackageInstalls yang dicek; alur
-        // sistem installer yang meminta izin bila perlu.
-        if (awaitingInstallPermission && pendingUpdateApk != null
-                && pendingUpdateApk.isFile()) {
-            awaitingInstallPermission = false;
-            launchUpdateInstaller();
-        }
     }
 
     @Override
@@ -1248,8 +1238,10 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     updateVersion = latestVersion;
                     updateText.setText(message
                             + " Pencet Unduh update, APK-nya diunduh "
-                            + "di dalam aplikasi lalu installer Android "
-                            + "dibuka. Play Protect mungkin minta scan "
+                            + "di dalam aplikasi lalu disalin ke folder "
+                            + "Download; ketuk file-nya di aplikasi "
+                            + "Unduhan/File HP untuk install. Play "
+                            + "Protect mungkin minta scan "
                             + "manual, itu normal untuk APK di luar "
                             + "Play Store.");
                     updateText.setVisibility(View.VISIBLE);
@@ -1280,9 +1272,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private void onUpdateDownloadClicked() {
         if (pendingUpdateApk != null && pendingUpdateApk.isFile()
                 && !UpdateInstaller.isRunning()) {
-            // APK sudah terunduh (mis. izin baru diberikan):
-            // langsung install, tidak unduh ulang.
-            launchUpdateInstaller();
+            // APK sudah terunduh: buka lagi daftar Unduhan,
+            // tidak unduh ulang.
+            openDownloadsForUpdate();
             return;
         }
         if (updateUrl.isEmpty()) {
@@ -1321,16 +1313,21 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     }
 
                     @Override
-                    public void onDownloaded(java.io.File apkFile) {
+                    public void onDownloaded(java.io.File apkFile,
+                                             String publicName) {
                         pendingUpdateApk = apkFile;
+                        pendingUpdatePublicName = publicName;
                         finishUpdateDownloadUi();
                         updateText.setText("Update v" + updateVersion
                                 + " terunduh (" + formatBytes(
                                         apkFile.length())
-                                + "). Membuka installer Android\u2026 "
-                                + "Play Protect mungkin minta scan "
-                                + "manual, itu normal.");
-                        launchUpdateInstaller();
+                                + ") dan disalin ke folder Download "
+                                + "sebagai " + publicName + ". "
+                                + "Membuka daftar Unduhan\u2026 ketuk "
+                                + "file itu untuk install. Play "
+                                + "Protect mungkin minta scan manual, "
+                                + "itu normal.");
+                        openDownloadsForUpdate();
                     }
 
                     @Override
@@ -1360,58 +1357,44 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         updateDownloadButton.setEnabled(true);
         updateDownloadButton.setText(pendingUpdateApk != null
                 && pendingUpdateApk.isFile()
-                ? "Install update" : "Unduh update");
+                ? "Buka folder Download" : "Unduh update");
     }
 
-    private void launchUpdateInstaller() {
+    /**
+     * Buka daftar Unduhan/File HP. Sejak v1.7.1 install update
+     * TIDAK dibuka langsung dari NataScrape: tanpa deklarasi
+     * REQUEST_INSTALL_PACKAGES (dicabut v1.6.3 karena Play
+     * Protect), NataScrape tidak ada di daftar "install
+     * aplikasi tidak dikenal" dan installer-nya buntu (terbukti
+     * di HP Nata 19 Des 2026). Aplikasi Unduhan/File bawaan HP
+     * yang jadi sumber install; izinnya diaktifkan untuk
+     * aplikasi itu sekali bila diminta.
+     */
+    private void openDownloadsForUpdate() {
         if (pendingUpdateApk == null || !pendingUpdateApk.isFile()) {
             toast("File update belum terunduh.");
             return;
         }
-        // v1.6.3: tanpa izin REQUEST_INSTALL_PACKAGES. Langsung
-        // buka installer sistem lewat ACTION_VIEW; bila NataScrape
-        // belum diizinkan "install aplikasi tidak dikenal", alur
-        // sistem yang menuntun pengguna ke pengaturan. Bila intent
-        // ditolak (ActivityNotFound/SecurityException), tampilkan
-        // sebab jujur + arahan pengaturan + cadangan browser.
+        String name = pendingUpdatePublicName.isEmpty()
+                ? pendingUpdateApk.getName() : pendingUpdatePublicName;
         try {
-            startActivity(UpdateInstaller
-                    .installIntent(pendingUpdateApk));
-            updateText.setText("Installer Android dibuka untuk "
-                    + "update v" + updateVersion + ". Kalau diminta "
-                    + "izin \"install aplikasi tidak dikenal\" untuk "
-                    + "NataScrape, aktifkan lalu kembali ke sini dan "
-                    + "pencet Install update lagi. Play Protect "
-                    + "mungkin minta scan manual, itu normal untuk "
-                    + "APK di luar Play Store.");
+            startActivity(UpdateInstaller.openDownloadsIntent());
+            updateText.setText("Ketuk " + name + " di daftar "
+                    + "Unduhan/File HP untuk install update v"
+                    + updateVersion + ". Kalau diminta izin "
+                    + "\"install aplikasi tidak dikenal\", aktifkan "
+                    + "untuk aplikasi Unduhan/File itu (bukan "
+                    + "NataScrape), kembali, lalu ketuk file-nya "
+                    + "lagi. Play Protect mungkin minta scan "
+                    + "manual, itu normal untuk APK di luar Play "
+                    + "Store.");
             updateText.setVisibility(View.VISIBLE);
-        } catch (android.content.ActivityNotFoundException
-                | SecurityException e) {
-            awaitingInstallPermission = true;
-            updateText.setText("Installer Android menolak membuka "
-                    + "update (" + e.getClass().getSimpleName()
-                    + "). Aktifkan \"Izinkan dari sumber ini\" untuk "
-                    + "NataScrape di pengaturan yang terbuka, lalu "
-                    + "kembali ke sini: installer akan dicoba lagi "
-                    + "otomatis. Atau unduh lewat browser.");
-            updateText.setVisibility(View.VISIBLE);
-            if (updateBrowserButton != null) {
-                updateBrowserButton.setVisibility(View.VISIBLE);
-            }
-            toast("Izinkan install aplikasi untuk NataScrape dulu ya.");
-            try {
-                startActivity(UpdateInstaller
-                        .unknownSourcesIntent(this));
-            } catch (Exception settingsError) {
-                awaitingInstallPermission = false;
-                toast("Pengaturan izin install tidak bisa dibuka. "
-                        + "Aktifkan manual di Pengaturan HP \u2192 "
-                        + "Aplikasi \u2192 NataScrape \u2192 Install "
-                        + "aplikasi tidak dikenal.");
-            }
         } catch (Exception e) {
-            updateText.setText("Installer Android tidak bisa dibuka ("
-                    + e.getMessage() + "). Coba unduh lewat browser.");
+            updateText.setText("Daftar Unduhan tidak bisa dibuka ("
+                    + e.getClass().getSimpleName() + "). Buka "
+                    + "aplikasi File Saya/Unduhan manual, masuk "
+                    + "folder Download, ketuk " + name + ". Atau "
+                    + "unduh lewat browser.");
             updateText.setVisibility(View.VISIBLE);
             if (updateBrowserButton != null) {
                 updateBrowserButton.setVisibility(View.VISIBLE);

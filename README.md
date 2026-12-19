@@ -19,7 +19,7 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.7.0 (versionCode 24)
+- Package: `com.nata.scraper`, versi 1.7.1 (versionCode 25)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±161 KB)
 - UI Bahasa Indonesia, tema Terang/Gelap/Ikuti sistem
@@ -177,21 +177,23 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     (sudah terbaru / ada versi baru + tombol Unduh update / gagal +
     sebab + tombol Coba lagi). Cadangan redirect `releases/latest`
     bila API GitHub gagal/rate limit.
-19. **Update di dalam aplikasi (v1.6.2, disesuaikan v1.6.3)** —
-    tombol Unduh update mengunduh APK rilis GitHub di dalam
-    aplikasi (progres + batal, disimpan di cache internal),
-    memverifikasi ukuran/magic ZIP/package name/versi, lalu
-    membuka installer Android lewat `ACTION_VIEW` + content URI.
-    Tidak mampir Chrome; unduh lewat browser tetap ada sebagai
-    cadangan. Sejak v1.6.3 aplikasi **tidak lagi mendeklarasikan
-    izin `REQUEST_INSTALL_PACKAGES`** (izin itu memicu Play
-    Protect "Aplikasi berbahaya diblokir" di Galaxy A56);
-    alur sistem installer yang meminta izin "install aplikasi
-    tidak dikenal" untuk NataScrape bila perlu. Menghilangkan
-    izin sensitif itu diharapkan menurunkan peringatan Play
-    Protect ke level scan biasa, tapi tidak bisa dijamin —
-    hanya tes di HP yang membuktikan, dan satu-satunya cara
-    menghilangkan peringatan total adalah lewat Play Store.
+19. **Update di dalam aplikasi (v1.6.2, jalur install diperbaiki
+    v1.7.1)** — tombol Unduh update mengunduh APK rilis GitHub di
+    dalam aplikasi (progres + batal, cache internal), memverifikasi
+    ukuran/magic ZIP/package name/versi, lalu menyalinnya ke folder
+    **Download** publik dan membuka daftar Unduhan/File HP: ketuk
+    `NataScrape-vX.Y.Z.apk` di sana untuk install. Aplikasi
+    **tidak mendeklarasikan izin `REQUEST_INSTALL_PACKAGES`**
+    (dicabut v1.6.3 karena memicu Play Protect "Aplikasi
+    berbahaya diblokir" di Galaxy A56). Konsekuensinya NataScrape
+    tidak muncul di daftar "install aplikasi tidak dikenal",
+    jadi installer yang dibuka langsung dari NataScrape buntu
+    (terbukti di HP pemilik 19 Des 2026) — makanya sumber install
+    digeser ke aplikasi Unduhan/File bawaan HP, yang memang ada
+    di daftar itu; aktifkan izinnya untuk aplikasi File/Unduhan
+    sekali bila diminta. Unduh lewat browser tetap ada sebagai
+    cadangan. Play Protect tetap bisa minta scan manual; hilang
+    total hanya lewat Play Store.
 20. **Tema Terang/Gelap/Ikuti sistem (v1.7.0)** — pilihan di
     Pengaturan → Umum; default mengikuti tema HP, semua layar
     (Beranda/Riwayat/Pengaturan/dialog) konsisten.
@@ -227,7 +229,7 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.7.0.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.7.1.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape lalu ketuk Analisis
    pada banner clipboard, atau Share → NataScrape, atau widget
@@ -295,12 +297,14 @@ menimpa versi lama tanpa uninstall.
   Spotify dan album Bandcamp diantrekan per track.
 - Jalur pihak ketiga bisa berubah/mati sewaktu-waktu dan tokennya
   kedaluwarsa; analisis lalu segera unduh.
-- **v1.6.3 belum terbukti di HP**: pencabutan izin
-  `REQUEST_INSTALL_PACKAGES` baru lulus build + verifikasi
-  manifest dari komputer riset; apakah peringatan Play Protect
-  turun dan installer sistem tetap jalan hanya bisa dibuktikan
-  di Galaxy A56. Foto IG yang ditempeli lagu menjadi video
-  **tidak masuk**.
+- **Update v1.6.3 terbukti buntu di HP, v1.7.1 belum terbukti**:
+  tanpa deklarasi `REQUEST_INSTALL_PACKAGES`, NataScrape tidak
+  ada di daftar "install aplikasi tidak dikenal" (screenshot
+  Galaxy A56, 19 Des 2026), jadi v1.7.1 menyalin APK update ke
+  folder Download untuk dibuka dari aplikasi Unduhan/File HP.
+  Jalur itu baru lulus build dari komputer riset; buktinya tes
+  update berikutnya di Galaxy A56. Foto IG yang ditempeli lagu
+  menjadi video **tidak masuk**.
 - **v1.4.0 sudah terbukti di HP**: 14 platform barunya dites di
   Galaxy A56 pada 18 Desember 2026 dan semuanya berhasil (14/14),
   termasuk Sfile, TeraBox, dan Pixeldrain. Jalur pihak ketiga tetap
