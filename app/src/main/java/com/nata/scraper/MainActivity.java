@@ -49,7 +49,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * UI NataScrape: satu layar, tema gelap, Bahasa Indonesia.
+ * UI NataScrape: navigasi bawah Beranda/Riwayat/Pengaturan,
+ * tema gelap, Bahasa Indonesia.
  * State dipegang DownloadManager; layar ini hanya menampilkannya.
  */
 public class MainActivity extends Activity implements DownloadManager.Listener {
@@ -176,6 +177,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             return;
         }
         String joined = joinLines(urls);
+        showTab(0);
         urlInput.setText(joined);
         urlInput.setSelection(joined.length());
         if (!autoAnalyze) return;
@@ -462,6 +464,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     updateText.setText(message);
                     updateText.setVisibility(View.VISIBLE);
                     updateDownloadButton.setVisibility(View.VISIBLE);
+                    toast(message + " Lihat Pengaturan \u2192 Tentang.");
                 } else if (manual) {
                     toast(message);
                 }
@@ -538,7 +541,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         // Umpan balik jelas tombol Analisis: teks berubah + spinner
         // kecil selama analisis, nonaktif, kembali normal sesudahnya.
         analyzeButton.setText(manager.analyzing
-                ? "Menganalisis\u2026" : "Analisis");
+                ? "Menganalisis\u2026" : "\u2B07 Analisis");
         analyzeSpinner.setVisibility(
                 manager.analyzing ? View.VISIBLE : View.GONE);
         pasteButton.setEnabled(!busy);
@@ -821,6 +824,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                         toast("Tunggu proses yang berjalan selesai dulu.");
                         return;
                     }
+                    showTab(0);
                     urlInput.setText(entry.url);
                     urlInput.setSelection(entry.url.length());
                     manager.analyze(entry.url);
@@ -883,34 +887,178 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     }
 
     // ------------------------------------------------------------ bangun UI
+    // v1.6.0: UI overhaul gaya Mori + YTDLnis — navigasi bawah
+    // (Beranda/Riwayat/Pengaturan), grid kartu platform di Beranda,
+    // Pengaturan berkategori. Tetap Java native tanpa library;
+    // ikon platform simbol generik (inisial), bukan logo resmi.
 
-    private View buildUi() {
+    private View[] tabPages;
+    private Button[] navButtons;
+    private int currentTab = 0;
+
+    private void showTab(int tab) {
+        currentTab = tab;
+        if (tabPages == null) return;
+        for (int i = 0; i < tabPages.length; i++) {
+            tabPages[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
+            navButtons[i].setTextColor(i == tab ? COLOR_ACCENT : COLOR_MUTED);
+            navButtons[i].setTypeface(i == tab
+                    ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+        if (tab != 0) stopPreview();
+    }
+
+    private ScrollView page(LinearLayout root) {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(COLOR_BG);
         scroll.setFillViewport(true);
-        LinearLayout root = new LinearLayout(this);
         root.setBackgroundColor(COLOR_BG);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(28), dp(20), dp(28));
+        root.setPadding(dp(20), dp(24), dp(20), dp(28));
         scroll.addView(root);
+        return scroll;
+    }
+
+    private Button iconButton(String symbol, String description) {
+        Button button = button(symbol, false);
+        button.setTextSize(18);
+        button.setContentDescription(description);
+        button.setPadding(dp(12), dp(4), dp(12), dp(4));
+        return button;
+    }
+
+    private TextView sectionLabel(String value) {
+        TextView label = text(value, 14, COLOR_MUTED);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setPadding(0, dp(22), 0, dp(10));
+        return label;
+    }
+
+    /** Kartu kategori Pengaturan ala Mori: ikon + judul + deskripsi. */
+    private LinearLayout settingsCard(LinearLayout parent, String symbol,
+                                      String title, String description) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setBackground(cardBackground());
+        LinearLayout.LayoutParams params = matchWrap();
+        params.bottomMargin = dp(12);
+        parent.addView(card, params);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView icon = text(symbol, 18, COLOR_ACCENT);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(roundedBg(COLOR_ACCENT_DARK, false));
+        icon.setPadding(dp(10), dp(8), dp(10), dp(8));
+        header.addView(icon);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(12), 0, 0, 0);
+        TextView titleView = text(title, 17, COLOR_TEXT);
+        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        texts.addView(titleView);
+        texts.addView(text(description, 13, COLOR_MUTED));
+        header.addView(texts);
+        card.addView(header);
+        return card;
+    }
+
+    private View buildUi() {
+        LinearLayout homeRoot = new LinearLayout(this);
+        LinearLayout historyRoot = new LinearLayout(this);
+        LinearLayout settingsRoot = new LinearLayout(this);
+        buildHome(homeRoot);
+        buildHistory(historyRoot);
+        buildSettings(settingsRoot);
+
+        android.widget.FrameLayout content = new android.widget.FrameLayout(this);
+        content.setBackgroundColor(COLOR_BG);
+        tabPages = new View[]{page(homeRoot), page(historyRoot),
+                page(settingsRoot)};
+        for (View tabPage : tabPages) {
+            content.addView(tabPage, new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(COLOR_BG);
+        shell.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setBackgroundColor(Color.parseColor("#14181F"));
+        nav.setPadding(dp(8), dp(6), dp(8), dp(6));
+        String[] navLabels = {"\u2302\nBeranda", "\u21BA\nRiwayat",
+                "\u2699\nPengaturan"};
+        navButtons = new Button[navLabels.length];
+        for (int i = 0; i < navLabels.length; i++) {
+            final int tab = i;
+            Button navButton = new Button(this);
+            navButton.setText(navLabels[i]);
+            navButton.setTextSize(12);
+            navButton.setAllCaps(false);
+            navButton.setBackgroundColor(Color.TRANSPARENT);
+            navButton.setPadding(0, dp(4), 0, dp(4));
+            navButton.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showTab(tab); }
+            });
+            navButtons[i] = navButton;
+            nav.addView(navButton, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        shell.addView(nav, matchWrap());
+        showTab(0);
+        return shell;
+    }
+
+    private void buildHome(LinearLayout root) {
+        // Header ala Mori: roda gigi kiri, riwayat kanan.
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        Button settingsButton = iconButton("\u2699", "Pengaturan");
+        settingsButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showTab(2); }
+        });
+        header.addView(settingsButton);
+        TextView spacer = text("", 14, COLOR_MUTED);
+        header.addView(spacer, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button historyButton = iconButton("\u21BA", "Riwayat");
+        historyButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showTab(1); }
+        });
+        header.addView(historyButton);
+        root.addView(header, matchWrap());
 
         TextView title = text("NataScrape", 34, COLOR_TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(0, dp(14), 0, 0);
         root.addView(title);
         TextView subtitle = text(
-                "Downloader scraping langsung dari HP. Kalau jalur langsung gagal, ada\n"
-                        + "cadangan via server pihak ketiga \u2014 bisa dimatikan di bawah.\n"
-                        + "21 platform: TikTok, Instagram, Threads, Spotify, X, "
-                        + "Facebook, Pinterest, Reddit, SoundCloud, Bandcamp, "
-                        + "Bilibili, Douyin, RedNote, Pixiv, TeraBox, file host, "
-                        + "YouTube audio saja.\n"
+                "Simpan apa saja, dari mana saja.\n"
+                        + "21 platform, scraping langsung dari HP. "
                         + "Video YouTube pakai NataDL ya.",
                 14, COLOR_MUTED);
         subtitle.setPadding(0, dp(4), 0, dp(18));
         root.addView(subtitle);
 
+        TextView linkLabel = text("Tautan media", 13, COLOR_MUTED);
+        linkLabel.setPadding(dp(4), 0, 0, dp(6));
+        root.addView(linkLabel);
+
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        inputRow.setBackground(cardBackground());
+        inputRow.setPadding(dp(6), dp(4), dp(6), dp(4));
         urlInput = new EditText(this);
-        urlInput.setHint("Tempel link di sini… (bisa banyak link, satu per baris)");
+        urlInput.setHint("Tempel link di sini\u2026 (bisa banyak, satu per baris)");
         urlInput.setHintTextColor(COLOR_MUTED);
         urlInput.setTextColor(COLOR_TEXT);
         urlInput.setTextSize(15);
@@ -920,22 +1068,33 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         urlInput.setSingleLine(false);
         urlInput.setMinLines(1);
         urlInput.setMaxLines(5);
-        urlInput.setPadding(dp(14), dp(12), dp(14), dp(12));
-        urlInput.setBackground(cardBackground());
-        root.addView(urlInput, matchWrap());
+        urlInput.setPadding(dp(10), dp(10), dp(6), dp(10));
+        urlInput.setBackgroundColor(Color.TRANSPARENT);
+        inputRow.addView(urlInput, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button clearButton = iconButton("\u2715", "Hapus link");
+        clearButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                urlInput.setText("");
+                urlInput.requestFocus();
+            }
+        });
+        inputRow.addView(clearButton);
+        root.addView(inputRow, matchWrap());
 
         LinearLayout buttonRow = new LinearLayout(this);
         buttonRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rowParams = matchWrap();
         rowParams.topMargin = dp(12);
-        pasteButton = button("Tempel", false);
+        pasteButton = button("\uD83D\uDCCB Tempel", false);
         pasteButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 onPasteClicked();
             }
         });
-        analyzeButton = button("Analisis", true);
+        analyzeButton = button("\u2B07 Analisis", true);
+        analyzeButton.setTextSize(17);
         analyzeButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -947,7 +1106,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         pasteParams.rightMargin = dp(8);
         buttonRow.addView(pasteButton, pasteParams);
         buttonRow.addView(analyzeButton, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f));
         analyzeSpinner = new ProgressBar(this);
         analyzeSpinner.setVisibility(View.GONE);
         LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(
@@ -957,81 +1116,25 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         buttonRow.addView(analyzeSpinner, spinnerParams);
         root.addView(buttonRow, rowParams);
 
-        final Switch thirdPartySwitch = new Switch(this);
-        thirdPartySwitch.setText("Server pihak ketiga (FastDL/InDown/TikWM/Cobalt/Threadster/Spotisaver/dll)"
-                + " \u2014 link dikirim ke server mereka");
-        thirdPartySwitch.setTextColor(COLOR_TEXT);
-        thirdPartySwitch.setTextSize(14);
-        thirdPartySwitch.setChecked(ThirdParty.isEnabled(this));
-        LinearLayout.LayoutParams switchParams = matchWrap();
-        switchParams.topMargin = dp(14);
-        thirdPartySwitch.setOnCheckedChangeListener(
-                new CompoundButton.OnCheckedChangeListener() {
-                    @Override
-                    public void onCheckedChanged(CompoundButton buttonView,
-                                                 boolean isChecked) {
-                        ThirdParty.setEnabled(MainActivity.this, isChecked);
-                        toast(isChecked
-                                ? "Cadangan pihak ketiga nyala."
-                                : "Cadangan pihak ketiga mati \u2014 murni scraping langsung.");
-                    }
-                });
-        root.addView(thirdPartySwitch, switchParams);
+        statusText = text("", 14, COLOR_MUTED);
+        statusText.setPadding(0, dp(14), 0, 0);
+        root.addView(statusText);
+        messageText = text("", 14, COLOR_ERROR);
+        messageText.setPadding(0, dp(8), 0, 0);
+        root.addView(messageText);
 
-        TextView folderTitle = text("Folder simpan", 15, COLOR_TEXT);
-        folderTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        folderTitle.setPadding(0, dp(18), 0, dp(6));
-        root.addView(folderTitle);
-        LinearLayout folderRow = new LinearLayout(this);
-        folderRow.setOrientation(LinearLayout.HORIZONTAL);
-        folderInput = new EditText(this);
-        folderInput.setText(MediaSaver.saveFolder(this));
-        folderInput.setHint("Nama folder, mis. NataScrape");
-        folderInput.setHintTextColor(COLOR_MUTED);
-        folderInput.setTextColor(COLOR_TEXT);
-        folderInput.setTextSize(15);
-        folderInput.setSingleLine(true);
-        folderInput.setPadding(dp(14), dp(10), dp(14), dp(10));
-        folderInput.setBackground(cardBackground());
-        LinearLayout.LayoutParams folderInputParams =
-                new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        folderInputParams.rightMargin = dp(8);
-        folderRow.addView(folderInput, folderInputParams);
-        Button saveFolderButton = button("Simpan", false);
-        saveFolderButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                onSaveFolderClicked();
-            }
-        });
-        folderRow.addView(saveFolderButton);
-        root.addView(folderRow, matchWrap());
-        folderHint = text("", 13, COLOR_MUTED);
-        folderHint.setPadding(0, dp(6), 0, 0);
-        updateFolderHint();
-        root.addView(folderHint);
-
-        updateText = text("", 14, COLOR_ACCENT);
-        updateText.setPadding(0, dp(14), 0, 0);
-        updateText.setVisibility(View.GONE);
-        root.addView(updateText);
-        updateDownloadButton = button("Unduh update", true);
-        updateDownloadButton.setVisibility(View.GONE);
-        updateDownloadButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse(updateUrl)));
-                } catch (Exception e) {
-                    toast("Tidak ada browser untuk mengunduh update.");
-                }
-            }
-        });
-        LinearLayout.LayoutParams updateParams = matchWrap();
-        updateParams.topMargin = dp(8);
-        root.addView(updateDownloadButton, updateParams);
+        progressSection = new LinearLayout(this);
+        progressSection.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams progressParams = matchWrap();
+        progressParams.topMargin = dp(16);
+        progressBar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressSection.addView(progressBar, matchWrap());
+        progressText = text("", 14, COLOR_MUTED);
+        progressText.setPadding(0, dp(6), 0, 0);
+        progressSection.addView(progressText);
+        root.addView(progressSection, progressParams);
 
         infoCard = new LinearLayout(this);
         infoCard.setOrientation(LinearLayout.VERTICAL);
@@ -1152,26 +1255,6 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         compress480Params.topMargin = dp(8);
         root.addView(compress480Button, compress480Params);
 
-        progressSection = new LinearLayout(this);
-        progressSection.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams progressParams = matchWrap();
-        progressParams.topMargin = dp(16);
-        progressBar = new ProgressBar(this, null,
-                android.R.attr.progressBarStyleHorizontal);
-        progressBar.setMax(100);
-        progressSection.addView(progressBar, matchWrap());
-        progressText = text("", 14, COLOR_MUTED);
-        progressText.setPadding(0, dp(6), 0, 0);
-        progressSection.addView(progressText);
-        root.addView(progressSection, progressParams);
-
-        statusText = text("", 14, COLOR_MUTED);
-        statusText.setPadding(0, dp(14), 0, 0);
-        root.addView(statusText);
-        messageText = text("", 14, COLOR_ERROR);
-        messageText.setPadding(0, dp(8), 0, 0);
-        root.addView(messageText);
-
         copyLogButton = button("Salin log", false);
         copyLogButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1183,11 +1266,93 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         logParams.topMargin = dp(12);
         root.addView(copyLogButton, logParams);
 
+        root.addView(sectionLabel("Platform Didukung"));
+        buildPlatformGrid(root);
+
+        TextView footer = text(
+                "Tanpa iklan, tanpa login, tanpa tracking. "
+                        + "Scraper bisa patah kalau platform mengubah halamannya; "
+                        + "kalau error, salin log dan laporkan.",
+                12, COLOR_MUTED);
+        footer.setPadding(0, dp(18), 0, 0);
+        root.addView(footer);
+    }
+
+    /** Grid kartu platform 2 kolom ala Mori, ikon inisial generik. */
+    private void buildPlatformGrid(LinearLayout root) {
+        String[][] platforms = {
+                {"TT", "TikTok"}, {"IG", "Instagram"},
+                {"Th", "Threads"}, {"Sp", "Spotify"},
+                {"X", "X / Twitter"}, {"FB", "Facebook"},
+                {"Pin", "Pinterest"}, {"Rd", "Reddit"},
+                {"SC", "SoundCloud"}, {"BC", "Bandcamp"},
+                {"Bi", "Bilibili"}, {"Dy", "Douyin"},
+                {"RN", "RedNote"}, {"Px", "Pixiv"},
+                {"TB", "TeraBox"}, {"MF", "MediaFire"},
+                {"Sf", "Sfile"}, {"Pd", "Pixeldrain"},
+                {"Cb", "Catbox"}, {"GD", "Google Drive"},
+                {"YT", "YouTube audio"},
+        };
+        for (int i = 0; i < platforms.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = matchWrap();
+            rowParams.bottomMargin = dp(8);
+            for (int j = i; j < Math.min(i + 2, platforms.length); j++) {
+                final String name = platforms[j][1];
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setPadding(dp(12), dp(12), dp(12), dp(12));
+                card.setBackground(rippleBackground(cardBackground()));
+                TextView icon = text(platforms[j][0], 14, COLOR_ACCENT);
+                icon.setTypeface(Typeface.DEFAULT_BOLD);
+                icon.setGravity(Gravity.CENTER);
+                icon.setBackground(roundedBg(COLOR_ACCENT_DARK, false));
+                icon.setPadding(dp(8), dp(6), dp(8), dp(6));
+                icon.setMinWidth(dp(40));
+                card.addView(icon);
+                TextView label = text(name, 15, COLOR_TEXT);
+                label.setTypeface(Typeface.DEFAULT_BOLD);
+                label.setPadding(dp(10), 0, 0, 0);
+                card.addView(label);
+                card.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        toast(name + " didukung \u2014 tempel link-nya "
+                                + "di atas, lalu tekan Analisis.");
+                        urlInput.requestFocus();
+                    }
+                });
+                LinearLayout.LayoutParams cardParams =
+                        new LinearLayout.LayoutParams(
+                                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (j == i && i + 1 < platforms.length) {
+                    cardParams.rightMargin = dp(8);
+                }
+                row.addView(card, cardParams);
+            }
+            if (platforms.length % 2 == 1 && i == platforms.length - 1) {
+                row.addView(new TextView(this), new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }
+            root.addView(row, rowParams);
+        }
+    }
+
+    private void buildHistory(LinearLayout root) {
+        TextView title = text("Riwayat", 28, COLOR_TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(title);
+        TextView subtitle = text("Link yang pernah dianalisis dan "
+                + "file yang pernah diunduh.", 14, COLOR_MUTED);
+        subtitle.setPadding(0, dp(4), 0, dp(6));
+        root.addView(subtitle);
+
         LinearLayout linkHistoryHeader = new LinearLayout(this);
         linkHistoryHeader.setOrientation(LinearLayout.HORIZONTAL);
         linkHistoryHeader.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams linkHeaderParams = matchWrap();
-        linkHeaderParams.topMargin = dp(28);
+        linkHeaderParams.topMargin = dp(16);
         TextView linkHistoryTitle = text("Riwayat Link", 19, COLOR_TEXT);
         linkHistoryTitle.setTypeface(Typeface.DEFAULT_BOLD);
         linkHistoryHeader.addView(linkHistoryTitle, new LinearLayout.LayoutParams(
@@ -1238,9 +1403,77 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         LinearLayout.LayoutParams historyParams = matchWrap();
         historyParams.topMargin = dp(10);
         root.addView(historyContainer, historyParams);
+    }
 
+    private void buildSettings(LinearLayout root) {
+        TextView title = text("Pengaturan", 28, COLOR_TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(title);
+        TextView subtitle = text("Konfigurasi pengalaman Anda", 14, COLOR_MUTED);
+        subtitle.setPadding(0, dp(4), 0, dp(18));
+        root.addView(subtitle);
+
+        LinearLayout general = settingsCard(root, "\u2699", "Umum",
+                "Server cadangan pihak ketiga");
+        final Switch thirdPartySwitch = new Switch(this);
+        thirdPartySwitch.setText("Server pihak ketiga (FastDL/InDown/TikWM/Cobalt/Threadster/Spotisaver/dll)"
+                + " \u2014 link dikirim ke server mereka");
+        thirdPartySwitch.setTextColor(COLOR_TEXT);
+        thirdPartySwitch.setTextSize(14);
+        thirdPartySwitch.setChecked(ThirdParty.isEnabled(this));
+        LinearLayout.LayoutParams switchParams = matchWrap();
+        switchParams.topMargin = dp(12);
+        thirdPartySwitch.setOnCheckedChangeListener(
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView,
+                                                 boolean isChecked) {
+                        ThirdParty.setEnabled(MainActivity.this, isChecked);
+                        toast(isChecked
+                                ? "Cadangan pihak ketiga nyala."
+                                : "Cadangan pihak ketiga mati \u2014 murni scraping langsung.");
+                    }
+                });
+        general.addView(thirdPartySwitch, switchParams);
+
+        LinearLayout downloads = settingsCard(root, "\u2B07", "Unduhan",
+                "Folder simpan hasil unduhan");
+        LinearLayout folderRow = new LinearLayout(this);
+        folderRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams folderRowParams = matchWrap();
+        folderRowParams.topMargin = dp(12);
+        folderInput = new EditText(this);
+        folderInput.setText(MediaSaver.saveFolder(this));
+        folderInput.setHint("Nama folder, mis. NataScrape");
+        folderInput.setHintTextColor(COLOR_MUTED);
+        folderInput.setTextColor(COLOR_TEXT);
+        folderInput.setTextSize(15);
+        folderInput.setSingleLine(true);
+        folderInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        folderInput.setBackground(cardBackground());
+        LinearLayout.LayoutParams folderInputParams =
+                new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        folderInputParams.rightMargin = dp(8);
+        folderRow.addView(folderInput, folderInputParams);
+        Button saveFolderButton = button("Simpan", false);
+        saveFolderButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onSaveFolderClicked();
+            }
+        });
+        folderRow.addView(saveFolderButton);
+        downloads.addView(folderRow, folderRowParams);
+        folderHint = text("", 13, COLOR_MUTED);
+        folderHint.setPadding(0, dp(8), 0, 0);
+        updateFolderHint();
+        downloads.addView(folderHint);
+
+        LinearLayout about = settingsCard(root, "\u24D8", "Tentang & Bantuan",
+                "Versi, kredit, GitHub & update");
         // Kredit pembuat + tautan GitHub. Versi diambil dari
-        // PackageInfo supaya footer tidak pernah basi.
+        // PackageInfo supaya tidak pernah basi.
         String versionName = "";
         try {
             versionName = getPackageManager()
@@ -1253,8 +1486,29 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                         + "\nJalur tambahan terinspirasi scrapr (MIT) "
                         + "github.com/coflyn/scrapr.",
                 13, COLOR_MUTED);
-        credit.setPadding(0, dp(28), 0, 0);
-        root.addView(credit);
+        credit.setPadding(0, dp(12), 0, 0);
+        about.addView(credit);
+
+        updateText = text("", 14, COLOR_ACCENT);
+        updateText.setPadding(0, dp(12), 0, 0);
+        updateText.setVisibility(View.GONE);
+        about.addView(updateText);
+        updateDownloadButton = button("Unduh update", true);
+        updateDownloadButton.setVisibility(View.GONE);
+        updateDownloadButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse(updateUrl)));
+                } catch (Exception e) {
+                    toast("Tidak ada browser untuk mengunduh update.");
+                }
+            }
+        });
+        LinearLayout.LayoutParams updateParams = matchWrap();
+        updateParams.topMargin = dp(8);
+        about.addView(updateDownloadButton, updateParams);
 
         Button checkUpdateButton = button("Cek update", false);
         checkUpdateButton.setOnClickListener(new View.OnClickListener() {
@@ -1264,13 +1518,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             }
         });
         LinearLayout.LayoutParams checkUpdateParams = matchWrap();
-        checkUpdateParams.topMargin = dp(14);
-        root.addView(checkUpdateButton, checkUpdateParams);
+        checkUpdateParams.topMargin = dp(12);
+        about.addView(checkUpdateButton, checkUpdateParams);
 
         TextView githubLink = text(
                 "GitHub: github.com/Nataslamet/NataScrape",
                 13, COLOR_ACCENT);
-        githubLink.setPadding(0, dp(6), 0, dp(6));
+        githubLink.setPadding(0, dp(12), 0, dp(6));
         githubLink.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1282,17 +1536,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 }
             }
         });
-        root.addView(githubLink);
-
-        TextView footer = text(
-                "Tanpa iklan, tanpa login, tanpa tracking. "
-                        + "Scraper bisa patah kalau platform mengubah halamannya; "
-                        + "kalau error, salin log dan laporkan.",
-                12, COLOR_MUTED);
-        footer.setPadding(0, dp(8), 0, 0);
-        root.addView(footer);
-
-        return scroll;
+        about.addView(githubLink);
     }
 
     private TextView text(String value, int sizeSp, int color) {

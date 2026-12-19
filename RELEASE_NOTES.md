@@ -1,49 +1,40 @@
-# NataScrape v1.5.0
+# NataScrape v1.6.0
 
-Semua saran sekaligus, atas permintaan Nata ("semuanya garap aja") —
-dengan satu pengecualian jujur di bawah.
+UI overhaul gaya Mori + YTDLnis, atas permintaan Nata. Gayanya
+ditiru, aset/kode mereka tidak disalin. Tetap Java native tanpa
+library, ikon platform inisial generik (bukan logo resmi).
 
 ## Yang baru
 
-- **Preview sebelum unduh**: tombol "Preview pilihan ini" di kartu
-  hasil memutar video hasil analisis di dalam aplikasi
-  (VideoView + kontrol putar, header Referer/UA/cookie sesi ikut);
-  foto pilihan tampil besar dalam dialog (ketuk thumbnail juga
-  bisa). HLS/komposit/audio-saja tidak bisa di-preview dan
-  pesannya jelas; preview gagal tidak menghalangi unduhan.
-- **Kompres video hasil unduhan**: tombol "Kompres hasil ke 720p"
-  dan "Kompres hasil ke 480p" muncul setelah unduh satu video.
-  Transcode H.264 di HP (sisi pendek maks 720/480, tanpa upscale),
-  audio AAC disalin / non-AAC di-transcode ke AAC, progres +
-  tombol Batal + watchdog 20 detik anti-stuck. Hasil file
-  terpisah berlabel `_720p`/`_480p`; file asli tidak dihapus.
-- **Tampilan + ikon baru**: ikon adaptive baru (lensa ungu-biru +
-  panah download, termasuk monochrome/themed icon), tombol utama
-  gradasi ungu-biru, kartu lebih membulat, subjudul diperbarui
-  jadi 21 platform. Tetap Java native tanpa library.
-- **README dikoreksi**: 21 platform, 14/14 platform baru v1.4.0
-  terbukti di Galaxy A56 (18 Desember 2026 malam).
+- **Navigasi bawah** Beranda / Riwayat / Pengaturan ala YTDLnis.
+- **Beranda ala Mori**: header roda gigi + riwayat, judul + subjudul
+  "Simpan apa saja, dari mana saja.", kolom "Tautan media" dengan
+  tombol hapus, tombol Tempel + Analisis besar, lalu **grid kartu
+  21 platform** 2 kolom (ketuk kartu = petunjuk tempel link).
+  Kartu hasil tetap lengkap: thumbnail, pilihan kualitas, preview,
+  Download, unduh semua foto, bagikan, kompres 720p/480p, salin log.
+- **Riwayat** pindah ke tab sendiri: Riwayat Link + Riwayat
+  Download, ketuk link langsung analisis ulang di Beranda.
+- **Pengaturan berkategori ala Mori**: Umum (saklar server pihak
+  ketiga), Unduhan (folder simpan), Tentang & Bantuan (kredit
+  pembuat, link GitHub, cek update, versi).
+- Semua fungsi lama tetap: antrean banyak link, share intent dari
+  TikTok/aplikasi lain (langsung ke Beranda + analisis otomatis),
+  preview, kompres, audio saja, nama file
+  `username_judul_NataScrape`, cek update, folder simpan, riwayat.
 
 ## Catatan jujur
 
-- **Foto IG + lagu jadi video TIDAK masuk rilis ini.** Bagian itu
-  tidak bisa dilanjutkan kali ini, jadi tidak ada klaim fitur
-  tersebut di v1.5.0. Fitur lain tetap jalan.
-- Kompres menampung sampel hasil di memori sebelum mux: video
-  sangat panjang bisa berat/gagal di HP; file asli tetap aman.
-- Preview bergantung server/codec: sebagian URL bisa menolak
-  diputar walau unduhannya jalan.
-- **Belum terbukti di HP**: preview, kompres, dan tampilan baru
-  baru lulus build + harness logika kompres (4/4) dari komputer
+- Platform/rantai cadangan tidak berubah dari v1.5.0. Data yang
+  terkirim saat cadangan dipakai tetap **link + alamat IP HP** ke
+  server layanan yang kepakai; saklarnya sekarang di Pengaturan
+  -> Umum.
+- **Belum terbukti di HP**: UI baru baru lulus build dari komputer
   riset, belum dicoba di Galaxy A56.
-- Platform/rantai cadangan tidak berubah dari v1.4.0. Data yang
-  terkirim saat cadangan dipakai tetap **link + alamat IP HP**
-  ke server layanan yang kepakai; saklar di layar utama
-  mematikan semuanya.
 
 ## File
 
-- `NataScrape-v1.5.0.apk` — universal (semua arsitektur CPU),
-  Android 8 ke atas, ±125 KB, ditandatangani keystore yang sama
+- `NataScrape-v1.6.0.apk` — universal (semua arsitektur CPU),
+  Android 8 ke atas, ±129 KB, ditandatangani keystore yang sama
   dengan versi sebelumnya jadi bisa langsung menimpa instalasi
   lama tanpa uninstall.

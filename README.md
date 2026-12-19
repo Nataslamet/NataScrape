@@ -8,7 +8,7 @@ tanpa tracking. Scraping langsung selalu dicoba dulu; kalau gagal ada
 TikWM → FreeAPI → Cobalt publik → SSSTik; Instagram: FastDL → InDown →
 Cobalt publik; Facebook: SaveReelsFast → Cobalt → SnapSave;
 X: FxTwitter → Cobalt → TVD → Tweeload → SaveTWT; Reddit: RapidSave) — itu pilihan pemilik
-aplikasi, dan bisa dimatikan lewat saklar di layar utama (lihat
+aplikasi, dan bisa dimatikan lewat saklar di Pengaturan (lihat
 bagian Privasi).
 
 Ini aplikasi orisinal yang terinspirasi fitur Mori. Bukan Mori, dan tidak
@@ -19,9 +19,9 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.5.0 (versionCode 18)
+- Package: `com.nata.scraper`, versi 1.6.0 (versionCode 19)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
-  tanpa native library, ukuran ±125 KB)
+  tanpa native library, ukuran ±129 KB)
 - UI Bahasa Indonesia, tema gelap
 - Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
 
@@ -115,7 +115,7 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
    Cobalt → SnapSave; X: FxTwitter → Cobalt → TVD → Tweeload → SaveTWT; Reddit:
    RapidSave)
    dan melabeli hasilnya dengan layanan yang dipakai. Saklar di
-   layar utama bisa mematikannya (default nyala).
+   Pengaturan bisa mematikannya (default nyala).
 8. **Slideshow foto TikTok** — post foto/slide TikTok (termasuk
    "foto live") tidak menyediakan video gerak asli lewat jalur
    publik mana pun yang terbukti (halaman web kosong untuk post
@@ -156,12 +156,17 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
 16. **Tampilan + ikon baru (v1.5.0)** — ikon adaptive baru (termasuk
     monochrome/themed icon), tombol utama gradasi ungu-biru, kartu
     lebih membulat, tetap Java native tanpa library.
-17. **Salin log** — kalau scraper patah, tombol ini menyalin log
+17. **UI overhaul (v1.6.0)** — gaya Mori + YTDLnis: navigasi bawah
+    Beranda/Riwayat/Pengaturan, grid kartu 21 platform di Beranda
+    (ikon inisial generik, bukan logo resmi), tombol tempel/hapus
+    di kolom tautan, Pengaturan berkategori (Umum/Unduhan/Tentang),
+    riwayat pindah ke tab sendiri. Tetap Java native tanpa library.
+18. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.5.0.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.6.0.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape (link otomatis terisi)
    atau Share → NataScrape.
@@ -228,9 +233,9 @@ menimpa versi lama tanpa uninstall.
   Spotify dan album Bandcamp diantrekan per track.
 - Jalur pihak ketiga bisa berubah/mati sewaktu-waktu dan tokennya
   kedaluwarsa; analisis lalu segera unduh.
-- **v1.5.0 belum terbukti di HP**: preview, kompres, dan tampilan
-  baru baru lulus build + harness logika kompres dari komputer riset.
-  Foto IG yang ditempeli lagu menjadi video **tidak masuk rilis ini**.
+- **v1.6.0 belum terbukti di HP**: UI overhaul baru lulus build dari
+  komputer riset. Preview/kompres v1.5.0 juga belum dicoba di HP.
+  Foto IG yang ditempeli lagu menjadi video **tidak masuk**.
 - **v1.4.0 sudah terbukti di HP**: 14 platform barunya dites di
   Galaxy A56 pada 18 Desember 2026 dan semuanya berhasil (14/14),
   termasuk Sfile, TeraBox, dan Pixeldrain. Jalur pihak ketiga tetap
@@ -256,7 +261,7 @@ BandcampDownloader (Bandcamp), Sechno (TeraBox), YTMP3.gg/Convert1s
 baru memang hanya bisa lewat pihak ketiga. Saat dipakai, **link yang kamu analisis
 dan alamat IP HP kamu terkirim ke server layanan itu**. Hasilnya
 dilabeli jelas di aplikasi dan log. Matikan saklar cadangan pihak
-ketiga di layar utama kalau tidak mau — aplikasi kembali murni
+ketiga di Pengaturan kalau tidak mau — aplikasi kembali murni
 scraping langsung. Instance Cobalt publik dijalankan komunitas,
 bukan NataScrape; ketersediaannya tidak dijamin.
 
