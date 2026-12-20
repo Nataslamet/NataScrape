@@ -15,9 +15,8 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ClipData;
@@ -82,7 +81,8 @@ import java.util.regex.Pattern;
 
 /**
  * UI NataScrape: navigasi bawah Beranda/Riwayat/Pengaturan,
- * tema Terang/Gelap/Ikuti sistem (v1.7.0), Bahasa Indonesia.
+ * tema Terang/Gelap/Ikuti sistem (v1.7.0) + tombol tema langsung
+ * di header Beranda dan animasi halus (v1.8.1), Bahasa Indonesia.
  * State dipegang DownloadManager; layar ini hanya menampilkannya.
  */
 public class MainActivity extends Activity implements DownloadManager.Listener {
@@ -182,6 +182,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Button historySortButton;
     private final List<Button> historyFilterButtons = new ArrayList<>();
     private final Map<String, Bitmap> historyThumbCache = new HashMap<>();
+    // v1.8.1: tombol tema Beranda + animasi halus.
+    private Button themeButton;
+    private boolean effectiveDark = false;
+    private boolean themeSwitching = false;
+    private ValueAnimator statsAnimator;
+    private int shownStatsCount = -1;
+    private long shownStatsSize = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -189,6 +196,19 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         applyTheme();
         manager = DownloadManager.get(this);
         setContentView(buildUi());
+        // v1.8.1: fade silang tema — separuh kedua setelah recreate.
+        if (getIntent() != null
+                && getIntent().getBooleanExtra("theme_fade", false)) {
+            getIntent().removeExtra("theme_fade");
+            final View decor = getWindow().getDecorView();
+            decor.setAlpha(0f);
+            decor.post(new Runnable() {
+                @Override public void run() {
+                    decor.animate().alpha(1f).setDuration(340)
+                            .setInterpolator(smooth()).start();
+                }
+            });
+        }
         handleIntent(getIntent(), savedInstanceState == null);
         refresh();
         if (UpdateChecker.autoCheckDue(this)) checkUpdate(false);
@@ -227,6 +247,11 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     // Semua native Android animation tanpa library; durasi pendek
     // supaya terasa premium tapi tidak bikin lemot.
 
+    /** Interpolator halus konsisten (Material emphasized). */
+    private static PathInterpolator smooth() {
+        return new PathInterpolator(0.2f, 0f, 0f, 1f);
+    }
+
     /** Muncul membal halus: fade + naik + scale. */
     private void animateIn(final View view, long delayMs) {
         if (view == null) return;
@@ -237,7 +262,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         view.setScaleY(0.97f);
         view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
                 .setStartDelay(delayMs).setDuration(320)
-                .setInterpolator(new OvershootInterpolator(0.7f)).start();
+                .setInterpolator(smooth()).start();
     }
 
     /** Tombol membal saat ditekan (klik + ripple tetap jalan). */
@@ -265,13 +290,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         if (dialog == null || dialog.getWindow() == null) return;
         final View decor = dialog.getWindow().getDecorView();
         decor.setAlpha(0f);
-        decor.setScaleX(0.9f);
-        decor.setScaleY(0.9f);
+        decor.setScaleX(0.92f);
+        decor.setScaleY(0.92f);
         decor.post(new Runnable() {
             @Override public void run() {
                 decor.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                        .setDuration(280)
-                        .setInterpolator(new OvershootInterpolator(1.1f))
+                        .setDuration(320)
+                        .setInterpolator(smooth())
                         .start();
             }
         });
@@ -293,8 +318,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 shimmerAnimator = ValueAnimator.ofFloat(-1f, 1f);
                 shimmerAnimator.setDuration(1100);
                 shimmerAnimator.setRepeatCount(ValueAnimator.INFINITE);
-                shimmerAnimator.setInterpolator(
-                        new AccelerateDecelerateInterpolator());
+                shimmerAnimator.setInterpolator(smooth());
                 shimmerAnimator.addUpdateListener(
                         new ValueAnimator.AnimatorUpdateListener() {
                             @Override
@@ -322,11 +346,11 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         checkmarkView.setScaleX(0.7f);
         checkmarkView.setScaleY(0.7f);
         checkmarkView.animate().scaleX(1f).scaleY(1f).setDuration(300)
-                .setInterpolator(new OvershootInterpolator(1.6f)).start();
+                .setInterpolator(smooth()).start();
         ObjectAnimator draw = ObjectAnimator.ofFloat(
                 checkmarkView, "drawProgress", 0f, 1f);
         draw.setDuration(650);
-        draw.setInterpolator(new DecelerateInterpolator());
+        draw.setInterpolator(smooth());
         draw.start();
         checkmarkView.postDelayed(new Runnable() {
             @Override public void run() {
@@ -485,6 +509,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     & Configuration.UI_MODE_NIGHT_MASK;
             dark = night == Configuration.UI_MODE_NIGHT_YES;
         }
+        effectiveDark = dark;
         if (dark) {
             COLOR_BG = Color.parseColor("#0F1115");
             COLOR_CARD = Color.parseColor("#1A1E26");
@@ -524,6 +549,62 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
         window.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    /**
+     * v1.8.1: ganti tema langsung dari header Beranda. Sekali ketuk
+     * Terang <-> Gelap; bila pilihan sekarang Ikuti sistem, ketukan
+     * pertama menetapkan kebalikan tema efektif sekarang. Pilihan
+     * tersimpan di KEY_THEME yang sama dengan Pengaturan, jadi radio
+     * di sana ikut sinkron. Ikon berputar, lalu layar fade keluar dan
+     * masuk lagi (fade silang) lewat recreate.
+     */
+    private void onThemeToggleClicked() {
+        if (themeSwitching) return;
+        themeSwitching = true;
+        final String nextMode = effectiveDark ? "light" : "dark";
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_THEME, nextMode).apply();
+        if (themeButton != null) {
+            themeButton.setEnabled(false);
+            themeButton.animate().rotationBy(360f)
+                    .scaleX(1.18f).scaleY(1.18f)
+                    .setDuration(320).setInterpolator(smooth()).start();
+        }
+        final View decor = getWindow().getDecorView();
+        decor.animate().alpha(0f).setDuration(240)
+                .setStartDelay(140).setInterpolator(smooth())
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        Intent intent = getIntent();
+                        if (intent == null) {
+                            intent = new Intent(Intent.ACTION_MAIN);
+                        }
+                        intent.putExtra("theme_fade", true);
+                        setIntent(intent);
+                        recreate();
+                    }
+                }).start();
+    }
+
+    /** Recreate dengan fade silang (dipakai juga radio Pengaturan). */
+    private void recreateWithThemeFade() {
+        if (themeSwitching) return;
+        themeSwitching = true;
+        final View decor = getWindow().getDecorView();
+        decor.animate().alpha(0f).setDuration(240)
+                .setInterpolator(smooth())
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        Intent intent = getIntent();
+                        if (intent == null) {
+                            intent = new Intent(Intent.ACTION_MAIN);
+                        }
+                        intent.putExtra("theme_fade", true);
+                        setIntent(intent);
+                        recreate();
+                    }
+                }).start();
     }
 
     // ------------------------------------------------- banner clipboard
@@ -580,6 +661,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         clipboardBannerText.setText(
                 "Link dari clipboard terdeteksi (" + host + "). Analisis?");
         clipboardBanner.setVisibility(View.VISIBLE);
+        animateIn(clipboardBanner, 0);
     }
 
     private void onClipboardBannerClicked() {
@@ -884,6 +966,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
     /** Preview opsi terpilih: video diputar di kartu, foto layar penuh. */
     private void onPreviewClicked() {
+        pulseThumbnailForPreview();
         Models.MediaOption option = selectedOption();
         if (option == null) { toast("Analisis link-nya dulu ya."); return; }
         if (option.kind == Models.Kind.IMAGE) {
@@ -947,8 +1030,32 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         }
     }
 
+    /**
+     * v1.8.1 shared-element-like: thumbnail membesar sebentar lalu
+     * dialog layar penuh tumbuh dari skala kecil, terasa menyambung
+     * dari kartu hasil (tanpa library transisi).
+     */
+    private void pulseThumbnailForPreview() {
+        if (thumbnailView == null
+                || thumbnailView.getVisibility() != View.VISIBLE) return;
+        thumbnailView.animate().cancel();
+        thumbnailView.setScaleX(1f);
+        thumbnailView.setScaleY(1f);
+        thumbnailView.animate().scaleX(1.04f).scaleY(1.04f)
+                .setDuration(160).setInterpolator(smooth())
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        thumbnailView.animate().scaleX(1f).scaleY(1f)
+                                .setDuration(260)
+                                .setInterpolator(smooth()).start();
+                    }
+                }).start();
+        if (infoCard != null) infoCard.setElevation(dp(8));
+    }
+
     /** Tombol Layar penuh: video/foto memenuhi layar. */
     private void onFullscreenClicked() {
+        pulseThumbnailForPreview();
         Models.MediaOption option = selectedOption();
         if (option == null) { toast("Analisis link-nya dulu ya."); return; }
         if (option.kind == Models.Kind.IMAGE) {
@@ -1832,9 +1939,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 progressAnimator = ObjectAnimator.ofInt(progressBar,
                         "progress", progressBar.getProgress(),
                         manager.progressPercent);
-                progressAnimator.setDuration(350);
-                progressAnimator.setInterpolator(
-                        new DecelerateInterpolator());
+                progressAnimator.setDuration(420);
+                progressAnimator.setInterpolator(smooth());
                 progressAnimator.start();
                 progressText.setText(manager.progressPercent + "%  "
                         + manager.progressDetail);
@@ -2008,6 +2114,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(10), dp(6), dp(10));
             row.setBackground(rippleBackground(cardBackground()));
+            row.setElevation(dp(2));
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2065,6 +2172,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 }
             });
             linkHistoryContainer.addView(row);
+            animateIn(row, Math.min(10,
+                    linkHistoryContainer.getChildCount()) * 30L);
         }
     }
 
@@ -2140,7 +2249,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            row.setBackground(cardBackground());
+            row.setBackground(rippleBackground(cardBackground()));
+            row.setElevation(dp(2));
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2241,7 +2351,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         currentTab = tab;
         if (tabPages == null) return;
         for (int i = 0; i < tabPages.length; i++) {
-            tabPages[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
+            if (i != tab && i != previousTab) {
+                tabPages[i].setVisibility(View.GONE);
+            }
             navButtons[i].setTextColor(i == tab ? COLOR_ACCENT : COLOR_MUTED);
             android.graphics.drawable.Drawable[] navDrawables =
                     navButtons[i].getCompoundDrawables();
@@ -2252,27 +2364,41 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             navButtons[i].setTypeface(i == tab
                     ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
-        // v1.8.0: transisi antar tab fade + slide searah perpindahan.
+        // v1.8.1: crossfade + slide searah; halaman lama memudar
+        // keluar bersamaan halaman baru masuk (bukan hilang mendadak).
         final View incoming = tabPages[tab];
         final int direction = tab >= previousTab ? 1 : -1;
-        incoming.post(new Runnable() {
-            @Override public void run() {
-                incoming.setAlpha(0f);
-                incoming.setTranslationX(direction * dp(36));
-                incoming.animate().alpha(1f).translationX(0f)
-                        .setDuration(260)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .start();
-            }
-        });
+        incoming.setVisibility(View.VISIBLE);
+        if (previousTab != tab) {
+            final View outgoing = tabPages[previousTab];
+            outgoing.animate().cancel();
+            outgoing.setVisibility(View.VISIBLE);
+            outgoing.animate().alpha(0f)
+                    .translationX(-direction * dp(28))
+                    .setDuration(240).setInterpolator(smooth())
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            outgoing.setVisibility(View.GONE);
+                            outgoing.setAlpha(1f);
+                            outgoing.setTranslationX(0f);
+                        }
+                    }).start();
+            incoming.animate().cancel();
+            incoming.setAlpha(0f);
+            incoming.setTranslationX(direction * dp(36));
+            incoming.animate().alpha(1f).translationX(0f)
+                    .setDuration(300).setInterpolator(smooth()).start();
+        } else {
+            incoming.setAlpha(1f);
+            incoming.setTranslationX(0f);
+        }
         navButtons[tab].animate().scaleX(1.12f).scaleY(1.12f)
-                .setDuration(140)
+                .setDuration(150).setInterpolator(smooth())
                 .withEndAction(new Runnable() {
                     @Override public void run() {
                         navButtons[tab].animate().scaleX(1f).scaleY(1f)
-                                .setDuration(220)
-                                .setInterpolator(
-                                        new OvershootInterpolator(2f))
+                                .setDuration(260)
+                                .setInterpolator(smooth())
                                 .start();
                     }
                 }).start();
@@ -2336,6 +2462,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
         card.setBackground(cardBackground());
+        card.setElevation(dp(2));
         LinearLayout.LayoutParams params = matchWrap();
         params.bottomMargin = dp(12);
         parent.addView(card, params);
@@ -2429,6 +2556,19 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         TextView spacer = text("", 14, COLOR_MUTED);
         header.addView(spacer, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // v1.8.1: ganti tema langsung dari Beranda, tanpa ke
+        // Pengaturan. Ikon menunjukkan tujuan: bulan = ke Gelap,
+        // matahari = ke Terang.
+        themeButton = iconButton(
+                effectiveDark ? R.drawable.ic_sun : R.drawable.ic_moon,
+                effectiveDark ? "Ganti ke tema terang"
+                        : "Ganti ke tema gelap");
+        themeButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                onThemeToggleClicked();
+            }
+        });
+        header.addView(themeButton);
         Button historyButton = iconButton(R.drawable.ic_history, "Riwayat");
         historyButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showTab(1); }
@@ -2456,6 +2596,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
         inputRow.setBackground(cardBackground());
+        inputRow.setElevation(dp(2));
         inputRow.setPadding(dp(6), dp(4), dp(6), dp(4));
         urlInput = new EditText(this);
         urlInput.setHint("Tempel link di sini\u2026 (bisa banyak, satu per baris)");
@@ -2628,6 +2769,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         infoCard.setOrientation(LinearLayout.VERTICAL);
         infoCard.setPadding(dp(14), dp(14), dp(14), dp(14));
         infoCard.setBackground(cardBackground());
+        infoCard.setElevation(dp(3));
         LinearLayout.LayoutParams cardParams = matchWrap();
         cardParams.topMargin = dp(16);
         thumbnailView = new ImageView(this);
@@ -2811,6 +2953,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 card.setGravity(Gravity.CENTER_VERTICAL);
                 card.setPadding(dp(12), dp(12), dp(12), dp(12));
                 card.setBackground(rippleBackground(cardBackground()));
+                card.setElevation(dp(2));
                 TextView icon = text(platforms[j][0], 14, COLOR_ACCENT);
                 icon.setTypeface(Typeface.DEFAULT_BOLD);
                 icon.setGravity(Gravity.CENTER);
@@ -3021,7 +3164,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         }
     }
 
-    /** v1.8.0: statistik total file, total ukuran, platform tersering. */
+    /** Statistik total file/ukuran/platform (v1.8.0, count-up v1.8.1). */
     private void updateStatsTexts() {
         if (historyStatsText == null && settingsStatsText == null) return;
         List<HistoryStore.Entry> entries = manager.history();
@@ -3047,9 +3190,49 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 topPlatform = e.getKey();
             }
         }
-        String stats = "Statistik unduhan: " + entries.size() + " file"
-                + " \u2022 total " + formatBytes(totalSize)
-                + (knownSize < entries.size()
+        final int fileCount = entries.size();
+        final long sizeBytes = totalSize;
+        final int known = knownSize;
+        final String top = topPlatform;
+        final int topN = topCount;
+        // v1.8.1: angka statistik count-up halus dari nilai lama.
+        if (statsAnimator != null) statsAnimator.cancel();
+        final int fromCount = shownStatsCount < 0 ? 0 : shownStatsCount;
+        final long fromSize = shownStatsSize < 0 ? 0 : shownStatsSize;
+        if (fromCount == fileCount && fromSize == sizeBytes) {
+            setStatsText(fileCount, sizeBytes, known, top, topN);
+            return;
+        }
+        statsAnimator = ValueAnimator.ofFloat(0f, 1f);
+        statsAnimator.setDuration(650);
+        statsAnimator.setInterpolator(smooth());
+        statsAnimator.addUpdateListener(
+                new ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(ValueAnimator a) {
+                        float f = (Float) a.getAnimatedValue();
+                        int count = Math.round(
+                                fromCount + (fileCount - fromCount) * f);
+                        long size = Math.round(
+                                fromSize + (sizeBytes - fromSize) * f);
+                        setStatsText(count, size, known, top, topN);
+                    }
+                });
+        statsAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator a) {
+                shownStatsCount = fileCount;
+                shownStatsSize = sizeBytes;
+                setStatsText(fileCount, sizeBytes, known, top, topN);
+            }
+        });
+        statsAnimator.start();
+    }
+
+    private void setStatsText(int fileCount, long sizeBytes, int knownSize,
+                              String topPlatform, int topCount) {
+        String stats = "Statistik unduhan: " + fileCount + " file"
+                + " \u2022 total " + formatBytes(sizeBytes)
+                + (knownSize < fileCount
                         ? " (dari " + knownSize + " file yang ukurannya "
                                 + "tercatat)" : "")
                 + "\nPlatform tersering: " + topPlatform
@@ -3148,7 +3331,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                         if (mode.equals(saved)) return;
                         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                                 .putString(KEY_THEME, mode).apply();
-                        recreate();
+                        recreateWithThemeFade();
                     }
                 });
         general.addView(themeGroup);
@@ -3370,6 +3553,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 ColorStateList.valueOf(COLOR_RIPPLE),
                 states, null));
         button.setPadding(dp(14), dp(10), dp(14), dp(10));
+        if (primary) button.setElevation(dp(3));
         addPressBounce(button);
         return button;
     }

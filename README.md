@@ -19,7 +19,7 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.8.0 (versionCode 26)
+- Package: `com.nata.scraper`, versi 1.8.1 (versionCode 27)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
   tanpa native library, ukuran ±169 KB)
 - UI Bahasa Indonesia, tema Terang/Gelap/Ikuti sistem
@@ -244,12 +244,24 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     ukurannya diketahui saat memakai data seluler, aplikasi
     meminta konfirmasi dulu. Berlaku untuk unduhan tunggal dan
     unduh semua foto; antrean/profil/jadwal tidak diperingatkan.
-29. **Salin log** — kalau scraper patah, tombol ini menyalin log
+29. **Ganti tema langsung + animasi lebih halus (v1.8.1)** — tombol
+    matahari/bulan outline di header Beranda: sekali ketuk langsung
+    Terang <-> Gelap (ikon berputar, layar fade silang), tidak perlu
+    masuk Pengaturan dulu. Bila pilihan sekarang Ikuti sistem,
+    ketukan pertama menetapkan kebalikan tema efektif sekarang;
+    pilihan tersimpan dan sinkron dengan radio Terang/Gelap/Ikuti
+    sistem di Pengaturan. Animasi ditingkatkan: interpolator halus
+    konsisten, crossfade antar tab, shared-element-like saat buka
+    preview (thumbnail membesar, dialog tumbuh), ripple + elevasi
+    kartu/tombol utama, baris riwayat masuk bergantian, angka
+    statistik count-up. Tetap native tanpa library, ukuran apa
+    adanya.
+30. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.8.0.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.8.1.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape lalu ketuk Analisis
    pada banner clipboard, atau Share → NataScrape, atau widget
