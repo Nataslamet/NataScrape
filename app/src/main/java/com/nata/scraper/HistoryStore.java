@@ -1,6 +1,9 @@
 package com.nata.scraper;
 
 import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -25,9 +28,16 @@ public final class HistoryStore {
         public final String location;
         public final String uri;
         public final String mime;
+        /** Ukuran file byte, -1 = tidak diketahui (riwayat lama). */
+        public final long sizeBytes;
 
         Entry(String title, String platform, String format, long timeMillis,
               String location, String uri, String mime) {
+            this(title, platform, format, timeMillis, location, uri, mime, -1L);
+        }
+
+        Entry(String title, String platform, String format, long timeMillis,
+              String location, String uri, String mime, long sizeBytes) {
             this.title = title;
             this.platform = platform;
             this.format = format;
@@ -35,13 +45,16 @@ public final class HistoryStore {
             this.location = location;
             this.uri = uri;
             this.mime = mime;
+            this.sizeBytes = sizeBytes;
         }
     }
 
     private static final int MAX_ENTRIES = 100;
     private final File file;
+    private final Context appContext;
 
     public HistoryStore(Context context) {
+        this.appContext = context.getApplicationContext();
         this.file = new File(context.getFilesDir(), "history.json");
     }
 
@@ -64,7 +77,8 @@ public final class HistoryStore {
                         o.optLong("time", 0L),
                         o.optString("location", ""),
                         o.optString("uri", ""),
-                        o.optString("mime", "")));
+                        o.optString("mime", ""),
+                        o.optLong("size", -1L)));
             }
         } catch (Exception ignored) {
             // Riwayat rusak tidak boleh membuat aplikasi crash.
@@ -73,6 +87,14 @@ public final class HistoryStore {
     }
 
     public synchronized void add(Entry entry) {
+        if (entry.sizeBytes < 0 && entry.uri != null && !entry.uri.isEmpty()) {
+            long size = querySize(entry.uri);
+            if (size >= 0) {
+                entry = new Entry(entry.title, entry.platform, entry.format,
+                        entry.timeMillis, entry.location, entry.uri,
+                        entry.mime, size);
+            }
+        }
         List<Entry> entries = load();
         entries.add(0, entry);
         while (entries.size() > MAX_ENTRIES) entries.remove(entries.size() - 1);
@@ -81,6 +103,24 @@ public final class HistoryStore {
 
     public synchronized void clear() {
         save(new ArrayList<Entry>());
+    }
+
+    /** Ukuran file dari MediaStore/content URI; -1 bila tidak bisa. */
+    private long querySize(String uriText) {
+        Cursor cursor = null;
+        try {
+            cursor = appContext.getContentResolver().query(
+                    Uri.parse(uriText),
+                    new String[]{OpenableColumns.SIZE}, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (idx >= 0 && !cursor.isNull(idx)) return cursor.getLong(idx);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return -1L;
     }
 
     private void save(List<Entry> entries) {
@@ -95,6 +135,7 @@ public final class HistoryStore {
                 o.put("location", e.location);
                 o.put("uri", e.uri);
                 o.put("mime", e.mime);
+                o.put("size", e.sizeBytes);
                 array.put(o);
             }
             try (FileOutputStream fos = new FileOutputStream(file)) {

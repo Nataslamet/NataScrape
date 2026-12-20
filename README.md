@@ -19,9 +19,9 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.7.1 (versionCode 25)
+- Package: `com.nata.scraper`, versi 1.8.0 (versionCode 26)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
-  tanpa native library, ukuran ±161 KB)
+  tanpa native library, ukuran ±169 KB)
 - UI Bahasa Indonesia, tema Terang/Gelap/Ikuti sistem
 - Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
 
@@ -224,12 +224,32 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
 25. **Widget layar utama (v1.7.0)** — widget NataScrape dengan
     tombol Tempel & Analisis (membuka aplikasi dan menganalisis
     link clipboard; banyak link masuk antrean) dan Buka aplikasi.
-26. **Salin log** — kalau scraper patah, tombol ini menyalin log
+26. **Animasi premium (v1.8.0)** — transisi antar tab fade/slide,
+    kartu hasil muncul membal, tombol membal saat ditekan, progres
+    unduhan bergerak halus, kartu platform masuk bergantian
+    (stagger), checkmark sukses digambar, shimmer saat analisis,
+    dialog muncul membal. Semua native Android animation tanpa
+    library, durasi pendek, hormati tema terang/gelap. Animasi
+    native tidak membuat APK jadi besar — ukuran tetap ±169 KB,
+    tidak ada file penggelembung.
+27. **Riwayat lebih berguna (v1.8.0)** — cari judul/platform,
+    filter Semua/Video/Foto/Audio/File, urutkan
+    Terbaru/Terlama/Judul A-Z/Platform, thumbnail besar per file
+    (ketuk baris untuk membuka file), ukuran file tercatat, dan
+    statistik unduhan (total file, total ukuran, platform
+    tersering) di Riwayat + Pengaturan → Unduhan. Riwayat lama
+    yang ukurannya belum tercatat ditandai apa adanya di statistik.
+28. **Hemat kuota (v1.8.0)** — saklar di Pengaturan → Unduhan
+    (default nyala): sebelum mengunduh file di atas 50 MB yang
+    ukurannya diketahui saat memakai data seluler, aplikasi
+    meminta konfirmasi dulu. Berlaku untuk unduhan tunggal dan
+    unduh semua foto; antrean/profil/jadwal tidak diperingatkan.
+29. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.7.1.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.8.0.apk` (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape lalu ketuk Analisis
    pada banner clipboard, atau Share → NataScrape, atau widget

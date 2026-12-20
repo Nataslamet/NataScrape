@@ -1,6 +1,23 @@
 package com.nata.scraper;
 
 import android.Manifest;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PathMeasure;
+import android.graphics.RectF;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ClipData;
@@ -87,6 +104,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private static final String PREFS = "natascrape-settings";
     private static final String KEY_THEME = "theme_mode"; // system|light|dark
     private static final String KEY_CLIP_OFFERED = "clipboard_offered";
+    private static final String KEY_QUOTA_WARN = "quota_warn";
+    /** Ambang peringatan hemat kuota di data seluler (50 MB). */
+    private static final long QUOTA_WARN_BYTES = 50L * 1024 * 1024;
     private static final Pattern URL_PATTERN =
             Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
 
@@ -147,6 +167,21 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Models.ScrapeResult shownResult = null;
     private boolean rebuildingOptions = false;
     private final Map<String, Bitmap> thumbCache = new HashMap<>();
+    // v1.8.0 animasi + fitur riwayat/hemat kuota.
+    private final List<View> platformCards = new ArrayList<>();
+    private View shimmerView;
+    private ValueAnimator shimmerAnimator;
+    private CheckmarkView checkmarkView;
+    private boolean wasDownloading = false;
+    private ObjectAnimator progressAnimator;
+    private EditText historySearchInput;
+    private TextView historyStatsText;
+    private TextView settingsStatsText;
+    private String historyFilter = "Semua";
+    private int historySort = 0; // 0 terbaru,1 terlama,2 judul,3 platform
+    private Button historySortButton;
+    private final List<Button> historyFilterButtons = new ArrayList<>();
+    private final Map<String, Bitmap> historyThumbCache = new HashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -186,6 +221,173 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     @Override
     public void onStateChanged() {
         refresh();
+    }
+
+    // ------------------------------------------------------------ animasi v1.8.0
+    // Semua native Android animation tanpa library; durasi pendek
+    // supaya terasa premium tapi tidak bikin lemot.
+
+    /** Muncul membal halus: fade + naik + scale. */
+    private void animateIn(final View view, long delayMs) {
+        if (view == null) return;
+        view.animate().cancel();
+        view.setAlpha(0f);
+        view.setTranslationY(dp(18));
+        view.setScaleX(0.97f);
+        view.setScaleY(0.97f);
+        view.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(delayMs).setDuration(320)
+                .setInterpolator(new OvershootInterpolator(0.7f)).start();
+    }
+
+    /** Tombol membal saat ditekan (klik + ripple tetap jalan). */
+    private void addPressBounce(final View view) {
+        view.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (!v.isEnabled()) return false;
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    v.animate().scaleX(0.96f).scaleY(0.96f)
+                            .setDuration(90).start();
+                } else if (event.getAction() == MotionEvent.ACTION_UP
+                        || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(220)
+                            .setInterpolator(new OvershootInterpolator(2.2f))
+                            .start();
+                }
+                return false;
+            }
+        });
+    }
+
+    /** Dialog muncul membal dari tengah. */
+    private void animateDialog(Dialog dialog) {
+        if (dialog == null || dialog.getWindow() == null) return;
+        final View decor = dialog.getWindow().getDecorView();
+        decor.setAlpha(0f);
+        decor.setScaleX(0.9f);
+        decor.setScaleY(0.9f);
+        decor.post(new Runnable() {
+            @Override public void run() {
+                decor.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                        .setDuration(280)
+                        .setInterpolator(new OvershootInterpolator(1.1f))
+                        .start();
+            }
+        });
+    }
+
+    /** Kartu platform masuk bergantian (stagger). */
+    private void staggerPlatformCards() {
+        for (int i = 0; i < platformCards.size(); i++) {
+            animateIn(platformCards.get(i), i * 35L);
+        }
+    }
+
+    /** Shimmer selama analisis: pita cahaya berjalan. */
+    private void setShimmer(boolean running) {
+        if (shimmerView == null) return;
+        if (running) {
+            shimmerView.setVisibility(View.VISIBLE);
+            if (shimmerAnimator == null || !shimmerAnimator.isRunning()) {
+                shimmerAnimator = ValueAnimator.ofFloat(-1f, 1f);
+                shimmerAnimator.setDuration(1100);
+                shimmerAnimator.setRepeatCount(ValueAnimator.INFINITE);
+                shimmerAnimator.setInterpolator(
+                        new AccelerateDecelerateInterpolator());
+                shimmerAnimator.addUpdateListener(
+                        new ValueAnimator.AnimatorUpdateListener() {
+                            @Override
+                            public void onAnimationUpdate(ValueAnimator a) {
+                                float f = (Float) a.getAnimatedValue();
+                                shimmerView.setTranslationX(
+                                        f * dp(220));
+                                shimmerView.setAlpha(0.35f
+                                        + 0.65f * (1f - Math.abs(f)));
+                            }
+                        });
+                shimmerAnimator.start();
+            }
+        } else {
+            if (shimmerAnimator != null) shimmerAnimator.cancel();
+            shimmerView.setVisibility(View.GONE);
+        }
+    }
+
+    /** Checkmark sukses digambar, lalu hilang sendiri. */
+    private void showSuccessCheck() {
+        if (checkmarkView == null) return;
+        checkmarkView.setVisibility(View.VISIBLE);
+        checkmarkView.setAlpha(1f);
+        checkmarkView.setScaleX(0.7f);
+        checkmarkView.setScaleY(0.7f);
+        checkmarkView.animate().scaleX(1f).scaleY(1f).setDuration(300)
+                .setInterpolator(new OvershootInterpolator(1.6f)).start();
+        ObjectAnimator draw = ObjectAnimator.ofFloat(
+                checkmarkView, "drawProgress", 0f, 1f);
+        draw.setDuration(650);
+        draw.setInterpolator(new DecelerateInterpolator());
+        draw.start();
+        checkmarkView.postDelayed(new Runnable() {
+            @Override public void run() {
+                checkmarkView.animate().alpha(0f).setDuration(350)
+                        .withEndAction(new Runnable() {
+                            @Override public void run() {
+                                checkmarkView.setVisibility(View.GONE);
+                            }
+                        }).start();
+            }
+        }, 2200);
+    }
+
+    /** Lingkaran + centang yang digambar bertahap (v1.8.0). */
+    public static final class CheckmarkView extends View {
+        private float drawProgress = 0f;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        public CheckmarkView(Context context) {
+            super(context);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        public void setDrawProgress(float value) {
+            drawProgress = value;
+            invalidate();
+        }
+
+        public float getDrawProgress() { return drawProgress; }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f;
+            float r = Math.min(w, h) / 2f - dpStroke();
+            paint.setStrokeWidth(dpStroke());
+            paint.setColor(COLOR_ACCENT);
+            float circlePart = Math.min(1f, drawProgress / 0.6f);
+            canvas.drawArc(new RectF(cx - r, cy - r, cx + r, cy + r),
+                    -90f, 360f * circlePart, false, paint);
+            if (drawProgress > 0.5f) {
+                float checkPart = Math.min(1f,
+                        (drawProgress - 0.5f) / 0.5f);
+                Path check = new Path();
+                check.moveTo(cx - r * 0.45f, cy + r * 0.02f);
+                check.lineTo(cx - r * 0.12f, cy + r * 0.38f);
+                check.lineTo(cx + r * 0.5f, cy - r * 0.35f);
+                PathMeasure measure = new PathMeasure(check, false);
+                Path partial = new Path();
+                measure.getSegment(0, measure.getLength() * checkPart,
+                        partial, true);
+                canvas.drawPath(partial, paint);
+            }
+        }
+
+        private float dpStroke() {
+            return 5f * getResources().getDisplayMetrics().density;
+        }
     }
 
     // ------------------------------------------------------------ intent & clipboard
@@ -428,6 +630,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 }, 23, 0, true);
         dialog.setTitle("Jadwalkan unduhan jam");
         dialog.show();
+        animateDialog(dialog);
     }
 
     private void refreshScheduleUi() {
@@ -563,7 +766,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             if (title.length() > 90) title = title.substring(0, 90) + "\u2026";
             labels[i] = title;
         }
-        new android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog profileDialog =
+                new android.app.AlertDialog.Builder(this)
                 .setTitle(profile.platform + " @" + profile.username
                         + " (" + profile.items.size() + " postingan)")
                 .setMultiChoiceItems(labels, checked,
@@ -609,6 +813,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                         })
                 .setNegativeButton("Batal", null)
                 .show();
+        animateDialog(profileDialog);
     }
 
     private void downloadProfileItems(ProfileScraper.Profile profile,
@@ -915,6 +1120,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 });
 
         fullscreenDialog = dialog;
+        animateDialog(dialog);
         fullscreenView = video;
         fullscreenTicker = ticker;
         dialog.setContentView(root);
@@ -1011,6 +1217,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                                         }
                                     });
                             fullscreenDialog = dialog;
+        animateDialog(dialog);
                             dialog.setContentView(root);
                             dialog.show();
                             Window window = dialog.getWindow();
@@ -1407,8 +1614,12 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         if (bytes < 1024 * 1024) {
             return String.format(Locale.US, "%.0f KB", bytes / 1024.0);
         }
-        return String.format(Locale.US, "%.2f MB",
-                bytes / (1024.0 * 1024.0));
+        if (bytes < 1024L * 1024 * 1024) {
+            return String.format(Locale.US, "%.2f MB",
+                    bytes / (1024.0 * 1024.0));
+        }
+        return String.format(Locale.US, "%.2f GB",
+                bytes / (1024.0 * 1024.0 * 1024.0));
     }
 
     private void onDownloadClicked() {
@@ -1420,8 +1631,61 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         int checkedId = optionGroup.getCheckedRadioButtonId();
         int index = checkedId >= 1000 ? checkedId - 1000 : 0;
         if (index < 0 || index >= result.options.size()) index = 0;
-        requestDownloadPermissions();
-        manager.startDownload(result, result.options.get(index));
+        final Models.MediaOption option = result.options.get(index);
+        confirmQuotaIfNeeded(option.sizeBytes, new Runnable() {
+            @Override public void run() {
+                requestDownloadPermissions();
+                manager.startDownload(result, option);
+            }
+        });
+    }
+
+    /** v1.8.0 hemat kuota: peringatan file besar di data seluler. */
+    private void confirmQuotaIfNeeded(long sizeBytes,
+                                      final Runnable proceed) {
+        boolean warn = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(KEY_QUOTA_WARN, true);
+        if (!warn || sizeBytes < QUOTA_WARN_BYTES || !isCellular()) {
+            proceed.run();
+            return;
+        }
+        android.app.AlertDialog dialog =
+                new android.app.AlertDialog.Builder(this)
+                .setTitle("Hemat kuota")
+                .setMessage("File ini sekitar " + formatBytes(sizeBytes)
+                        + " dan kamu lagi pakai data seluler. "
+                        + "Tetap unduh sekarang?")
+                .setPositiveButton("Tetap unduh",
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(
+                                    android.content.DialogInterface d,
+                                    int which) {
+                                proceed.run();
+                            }
+                        })
+                .setNegativeButton("Batal", null)
+                .show();
+        animateDialog(dialog);
+    }
+
+    private boolean isCellular() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            Network network = cm.getActiveNetwork();
+            if (network == null) return false;
+            NetworkCapabilities caps =
+                    cm.getNetworkCapabilities(network);
+            return caps != null
+                    && caps.hasTransport(
+                            NetworkCapabilities.TRANSPORT_CELLULAR)
+                    && !caps.hasTransport(
+                            NetworkCapabilities.TRANSPORT_WIFI);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void onDownloadAllClicked() {
@@ -1430,8 +1694,16 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             toast("Tidak ada carousel foto untuk diunduh semua.");
             return;
         }
-        requestDownloadPermissions();
-        manager.startDownloadAll(result);
+        long total = 0;
+        for (Models.MediaOption o : result.imageOptions()) {
+            if (o.sizeBytes > 0) total += o.sizeBytes;
+        }
+        confirmQuotaIfNeeded(total, new Runnable() {
+            @Override public void run() {
+                requestDownloadPermissions();
+                manager.startDownloadAll(result);
+            }
+        });
     }
 
     private void requestDownloadPermissions() {
@@ -1542,18 +1814,28 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             shownResult = manager.result;
             stopPreview();
             rebuildInfoCard();
+            if (manager.result != null) animateIn(infoCard, 0);
         }
         infoCard.setVisibility(manager.result != null ? View.VISIBLE : View.GONE);
 
         progressSection.setVisibility(
                 manager.downloading || manager.analyzing ? View.VISIBLE : View.GONE);
+        setShimmer(manager.analyzing);
         if (manager.analyzing) {
             progressBar.setIndeterminate(true);
             progressText.setText("Menganalisis…");
         } else if (manager.downloading) {
             if (manager.progressPercent >= 0) {
                 progressBar.setIndeterminate(false);
-                progressBar.setProgress(manager.progressPercent);
+                // v1.8.0: progres bergerak halus, tidak loncat.
+                if (progressAnimator != null) progressAnimator.cancel();
+                progressAnimator = ObjectAnimator.ofInt(progressBar,
+                        "progress", progressBar.getProgress(),
+                        manager.progressPercent);
+                progressAnimator.setDuration(350);
+                progressAnimator.setInterpolator(
+                        new DecelerateInterpolator());
+                progressAnimator.start();
                 progressText.setText(manager.progressPercent + "%  "
                         + manager.progressDetail);
             } else {
@@ -1573,9 +1855,20 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         messageText.setVisibility(
                 manager.messageText.isEmpty() ? View.GONE : View.VISIBLE);
 
+        // v1.8.0: transisi unduhan selesai -> checkmark digambar.
+        if (wasDownloading && !manager.downloading
+                && manager.progressPercent >= 100) {
+            boolean hasSavedNow;
+            synchronized (manager.lastSaved) {
+                hasSavedNow = !manager.lastSaved.isEmpty();
+            }
+            if (hasSavedNow) showSuccessCheck();
+        }
+        wasDownloading = manager.downloading;
         if (shownHistoryVersion != manager.historyVersion) {
             shownHistoryVersion = manager.historyVersion;
             rebuildHistory();
+            updateStatsTexts();
         }
         updateAudioBatchButton();
         if (shownLinkHistoryVersion != manager.linkHistoryVersion) {
@@ -1776,11 +2069,68 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     }
 
     private void rebuildHistory() {
+        if (historyContainer == null) return;
         historyContainer.removeAllViews();
-        List<HistoryStore.Entry> entries = manager.history();
-        if (entries.isEmpty()) {
+        List<HistoryStore.Entry> all = manager.history();
+        if (all.isEmpty()) {
             TextView empty = text("Belum ada riwayat download.", 14, COLOR_MUTED);
             historyContainer.addView(empty);
+            return;
+        }
+        // v1.8.0: cari + filter jenis + urutkan.
+        String query = historySearchInput == null ? ""
+                : historySearchInput.getText().toString()
+                        .trim().toLowerCase(Locale.US);
+        List<HistoryStore.Entry> entries = new ArrayList<>();
+        for (HistoryStore.Entry e : all) {
+            String mime = e.mime == null ? "" : e.mime;
+            boolean kindOk;
+            if ("Video".equals(historyFilter)) {
+                kindOk = mime.startsWith("video/");
+            } else if ("Foto".equals(historyFilter)) {
+                kindOk = mime.startsWith("image/");
+            } else if ("Audio".equals(historyFilter)) {
+                kindOk = mime.startsWith("audio/");
+            } else if ("File".equals(historyFilter)) {
+                kindOk = !mime.startsWith("video/")
+                        && !mime.startsWith("image/")
+                        && !mime.startsWith("audio/");
+            } else {
+                kindOk = true;
+            }
+            if (!kindOk) continue;
+            if (!query.isEmpty()
+                    && !(e.title + " " + e.platform + " " + e.format)
+                            .toLowerCase(Locale.US).contains(query)) {
+                continue;
+            }
+            entries.add(e);
+        }
+        java.util.Collections.sort(entries,
+                new java.util.Comparator<HistoryStore.Entry>() {
+                    @Override
+                    public int compare(HistoryStore.Entry a,
+                                       HistoryStore.Entry b) {
+                        if (historySort == 1) {
+                            return Long.compare(a.timeMillis, b.timeMillis);
+                        }
+                        if (historySort == 2) {
+                            return a.title.compareToIgnoreCase(b.title);
+                        }
+                        if (historySort == 3) {
+                            int byPlatform = a.platform
+                                    .compareToIgnoreCase(b.platform);
+                            return byPlatform != 0 ? byPlatform
+                                    : Long.compare(b.timeMillis,
+                                            a.timeMillis);
+                        }
+                        return Long.compare(b.timeMillis, a.timeMillis);
+                    }
+                });
+        if (entries.isEmpty()) {
+            historyContainer.addView(text(
+                    "Tidak ada riwayat yang cocok dengan cari/filter.",
+                    14, COLOR_MUTED));
             return;
         }
         SimpleDateFormat format =
@@ -1819,6 +2169,16 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                         });
                 row.addView(check);
             }
+            // v1.8.0: thumbnail besar, ketuk baris untuk buka file.
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setBackground(roundedBg(COLOR_ACCENT_DARK, false));
+            thumb.setContentDescription("Thumbnail " + entry.title);
+            LinearLayout.LayoutParams thumbParams =
+                    new LinearLayout.LayoutParams(dp(64), dp(64));
+            thumbParams.rightMargin = dp(12);
+            row.addView(thumb, thumbParams);
+            loadHistoryThumb(entry, thumb);
             LinearLayout texts = new LinearLayout(this);
             texts.setOrientation(LinearLayout.VERTICAL);
             TextView title = text(entry.title, 15, COLOR_TEXT);
@@ -1826,6 +2186,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             texts.addView(title);
             String detail = entry.platform
                     + (entry.format.isEmpty() ? "" : " • " + entry.format)
+                    + (entry.sizeBytes > 0
+                            ? " • " + formatBytes(entry.sizeBytes) : "")
                     + " • " + format.format(new Date(entry.timeMillis))
                     + "\n" + entry.location;
             texts.addView(text(detail, 13, COLOR_MUTED));
@@ -1837,7 +2199,10 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     openHistoryEntry(entry);
                 }
             });
+            addPressBounce(row);
             historyContainer.addView(row);
+            animateIn(row, Math.min(10, historyContainer.getChildCount())
+                    * 30L);
         }
     }
 
@@ -1872,6 +2237,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private int currentTab = 0;
 
     private void showTab(int tab) {
+        int previousTab = currentTab;
         currentTab = tab;
         if (tabPages == null) return;
         for (int i = 0; i < tabPages.length; i++) {
@@ -1886,6 +2252,31 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             navButtons[i].setTypeface(i == tab
                     ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
+        // v1.8.0: transisi antar tab fade + slide searah perpindahan.
+        final View incoming = tabPages[tab];
+        final int direction = tab >= previousTab ? 1 : -1;
+        incoming.post(new Runnable() {
+            @Override public void run() {
+                incoming.setAlpha(0f);
+                incoming.setTranslationX(direction * dp(36));
+                incoming.animate().alpha(1f).translationX(0f)
+                        .setDuration(260)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .start();
+            }
+        });
+        navButtons[tab].animate().scaleX(1.12f).scaleY(1.12f)
+                .setDuration(140)
+                .withEndAction(new Runnable() {
+                    @Override public void run() {
+                        navButtons[tab].animate().scaleX(1f).scaleY(1f)
+                                .setDuration(220)
+                                .setInterpolator(
+                                        new OvershootInterpolator(2f))
+                                .start();
+                    }
+                }).start();
+        if (tab == 0) staggerPlatformCards();
         if (tab != 0) stopPreview();
     }
 
@@ -2015,6 +2406,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             navButton.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { showTab(tab); }
             });
+            addPressBounce(navButton);
             navButtons[i] = navButton;
             nav.addView(navButton, new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -2208,7 +2600,29 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         progressText = text("", 14, COLOR_MUTED);
         progressText.setPadding(0, dp(6), 0, 0);
         progressSection.addView(progressText);
+        // v1.8.0: shimmer saat analisis.
+        shimmerView = new View(this);
+        GradientDrawable shimmerBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.TRANSPARENT, COLOR_ACCENT,
+                        Color.TRANSPARENT});
+        shimmerBg.setCornerRadius(dp(4));
+        shimmerView.setBackground(shimmerBg);
+        shimmerView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams shimmerParams =
+                new LinearLayout.LayoutParams(dp(180), dp(6));
+        shimmerParams.topMargin = dp(8);
+        shimmerParams.gravity = Gravity.CENTER_HORIZONTAL;
+        progressSection.addView(shimmerView, shimmerParams);
         root.addView(progressSection, progressParams);
+        // v1.8.0: checkmark sukses digambar.
+        checkmarkView = new CheckmarkView(this);
+        checkmarkView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams checkParams =
+                new LinearLayout.LayoutParams(dp(84), dp(84));
+        checkParams.topMargin = dp(14);
+        checkParams.gravity = Gravity.CENTER_HORIZONTAL;
+        root.addView(checkmarkView, checkParams);
 
         infoCard = new LinearLayout(this);
         infoCard.setOrientation(LinearLayout.VERTICAL);
@@ -2415,6 +2829,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                         urlInput.requestFocus();
                     }
                 });
+                platformCards.add(card);
                 LinearLayout.LayoutParams cardParams =
                         new LinearLayout.LayoutParams(
                                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -2518,11 +2933,174 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         audioBatchHint.setPadding(0, dp(6), 0, 0);
         root.addView(audioBatchHint);
 
+        // v1.8.0: statistik unduhan.
+        historyStatsText = text("", 14, COLOR_MUTED);
+        historyStatsText.setPadding(dp(14), dp(12), dp(14), dp(12));
+        historyStatsText.setBackground(cardBackground());
+        LinearLayout.LayoutParams statsParams = matchWrap();
+        statsParams.topMargin = dp(16);
+        root.addView(historyStatsText, statsParams);
+
+        // v1.8.0: cari riwayat download.
+        historySearchInput = new EditText(this);
+        historySearchInput.setHint("Cari judul / platform di riwayat\u2026");
+        historySearchInput.setHintTextColor(COLOR_MUTED);
+        historySearchInput.setTextColor(COLOR_TEXT);
+        historySearchInput.setTextSize(15);
+        historySearchInput.setSingleLine(true);
+        historySearchInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        historySearchInput.setBackground(cardBackground());
+        LinearLayout.LayoutParams searchParams = matchWrap();
+        searchParams.topMargin = dp(12);
+        root.addView(historySearchInput, searchParams);
+        historySearchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c,
+                    int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence c,
+                    int a, int b, int d) { }
+            @Override public void afterTextChanged(Editable e) {
+                rebuildHistory();
+            }
+        });
+
+        // v1.8.0: filter jenis + urutkan.
+        LinearLayout filterRow = new LinearLayout(this);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams filterParams = matchWrap();
+        filterParams.topMargin = dp(10);
+        String[] filters = {"Semua", "Video", "Foto", "Audio", "File"};
+        for (final String filter : filters) {
+            Button filterButton = button(filter, false);
+            filterButton.setTextSize(13);
+            filterButton.setPadding(dp(8), dp(6), dp(8), dp(6));
+            filterButton.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    historyFilter = filter;
+                    updateHistoryFilterButtons();
+                    rebuildHistory();
+                }
+            });
+            historyFilterButtons.add(filterButton);
+            LinearLayout.LayoutParams fbParams =
+                    new LinearLayout.LayoutParams(0,
+                            ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            fbParams.rightMargin = dp(6);
+            filterRow.addView(filterButton, fbParams);
+        }
+        root.addView(filterRow, filterParams);
+        historySortButton = button("Urutkan: Terbaru", false);
+        LinearLayout.LayoutParams sortParams = matchWrap();
+        sortParams.topMargin = dp(8);
+        historySortButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                historySort = (historySort + 1) % 4;
+                String[] names = {"Terbaru", "Terlama", "Judul A-Z",
+                        "Platform"};
+                historySortButton.setText(
+                        "Urutkan: " + names[historySort]);
+                rebuildHistory();
+            }
+        });
+        root.addView(historySortButton, sortParams);
+        updateHistoryFilterButtons();
+
         historyContainer = new LinearLayout(this);
         historyContainer.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams historyParams = matchWrap();
         historyParams.topMargin = dp(10);
         root.addView(historyContainer, historyParams);
+        updateStatsTexts();
+    }
+
+    private void updateHistoryFilterButtons() {
+        for (Button b : historyFilterButtons) {
+            boolean active = b.getText().toString().equals(historyFilter);
+            b.setTextColor(active ? COLOR_ACCENT : COLOR_TEXT);
+            b.setTypeface(active
+                    ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+    }
+
+    /** v1.8.0: statistik total file, total ukuran, platform tersering. */
+    private void updateStatsTexts() {
+        if (historyStatsText == null && settingsStatsText == null) return;
+        List<HistoryStore.Entry> entries = manager.history();
+        long totalSize = 0;
+        int knownSize = 0;
+        Map<String, Integer> byPlatform = new HashMap<>();
+        for (HistoryStore.Entry e : entries) {
+            if (e.sizeBytes > 0) {
+                totalSize += e.sizeBytes;
+                knownSize++;
+            }
+            if (e.platform != null && !e.platform.isEmpty()) {
+                Integer count = byPlatform.get(e.platform);
+                byPlatform.put(e.platform,
+                        count == null ? 1 : count + 1);
+            }
+        }
+        String topPlatform = "-";
+        int topCount = 0;
+        for (Map.Entry<String, Integer> e : byPlatform.entrySet()) {
+            if (e.getValue() > topCount) {
+                topCount = e.getValue();
+                topPlatform = e.getKey();
+            }
+        }
+        String stats = "Statistik unduhan: " + entries.size() + " file"
+                + " \u2022 total " + formatBytes(totalSize)
+                + (knownSize < entries.size()
+                        ? " (dari " + knownSize + " file yang ukurannya "
+                                + "tercatat)" : "")
+                + "\nPlatform tersering: " + topPlatform
+                + (topCount > 0 ? " (" + topCount + "x)" : "");
+        if (historyStatsText != null) historyStatsText.setText(stats);
+        if (settingsStatsText != null) settingsStatsText.setText(stats);
+    }
+
+    /** v1.8.0: thumbnail riwayat dari file hasil unduhan. */
+    private void loadHistoryThumb(final HistoryStore.Entry entry,
+                                  final ImageView view) {
+        if (entry.uri == null || entry.uri.isEmpty()) return;
+        Bitmap cached = historyThumbCache.get(entry.uri);
+        if (cached != null) {
+            view.setImageBitmap(cached);
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                Bitmap bitmap = null;
+                try {
+                    Uri uri = Uri.parse(entry.uri);
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        bitmap = getContentResolver().loadThumbnail(
+                                uri, new android.util.Size(160, 160),
+                                null);
+                    } else if (entry.mime != null
+                            && entry.mime.startsWith("image/")) {
+                        java.io.InputStream in =
+                                getContentResolver().openInputStream(uri);
+                        if (in != null) {
+                            BitmapFactory.Options opts =
+                                    new BitmapFactory.Options();
+                            opts.inSampleSize = 8;
+                            bitmap = BitmapFactory.decodeStream(
+                                    in, null, opts);
+                            in.close();
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                if (bitmap == null) return;
+                final Bitmap result = bitmap;
+                view.post(new Runnable() {
+                    @Override public void run() {
+                        historyThumbCache.put(entry.uri, result);
+                        view.setImageBitmap(result);
+                    }
+                });
+            }
+        }).start();
     }
 
     private void buildSettings(LinearLayout root) {
@@ -2628,6 +3206,34 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         folderHint.setPadding(0, dp(8), 0, 0);
         updateFolderHint();
         downloads.addView(folderHint);
+        // v1.8.0: statistik + hemat kuota.
+        settingsStatsText = text("", 13, COLOR_MUTED);
+        settingsStatsText.setPadding(0, dp(12), 0, 0);
+        downloads.addView(settingsStatsText);
+        final Switch quotaSwitch = new Switch(this);
+        quotaSwitch.setText("Hemat kuota: peringatkan sebelum unduh "
+                + "file di atas 50 MB pakai data seluler");
+        quotaSwitch.setTextColor(COLOR_TEXT);
+        quotaSwitch.setTextSize(14);
+        quotaSwitch.setChecked(getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(KEY_QUOTA_WARN, true));
+        LinearLayout.LayoutParams quotaParams = matchWrap();
+        quotaParams.topMargin = dp(12);
+        quotaSwitch.setOnCheckedChangeListener(
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView,
+                                                 boolean isChecked) {
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                .putBoolean(KEY_QUOTA_WARN, isChecked)
+                                .apply();
+                        toast(isChecked
+                                ? "Peringatan hemat kuota nyala."
+                                : "Peringatan hemat kuota mati.");
+                    }
+                });
+        downloads.addView(quotaSwitch, quotaParams);
+        updateStatsTexts();
 
         LinearLayout about = settingsCard(root, R.drawable.ic_info, "Tentang & Bantuan",
                 "Versi, kredit, GitHub & update");
@@ -2764,6 +3370,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 ColorStateList.valueOf(COLOR_RIPPLE),
                 states, null));
         button.setPadding(dp(14), dp(10), dp(14), dp(10));
+        addPressBounce(button);
         return button;
     }
 
