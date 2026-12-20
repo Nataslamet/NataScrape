@@ -32,8 +32,8 @@ if [ "${1:-}" = "--gradle" ]; then
   GRADLE=./gradlew
   [ -x "$GRADLE" ] || GRADLE=gradle
   "$GRADLE" --no-daemon assembleRelease "$@"
-  cp app/build/outputs/apk/release/app-release.apk ./NataScrape-v1.8.1.apk
-  ls -lh ./NataScrape-v1.8.1.apk
+  cp app/build/outputs/apk/release/app-release.apk ./NataScrape-v1.8.2.apk
+  ls -lh ./NataScrape-v1.8.2.apk
   exit 0
 fi
 
@@ -65,8 +65,8 @@ echo "== aapt2 compile + link =="
   --java build/gen \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 27 \
-  --version-name 1.8.1
+  --version-code 28 \
+  --version-name 1.8.2
 
 echo "== javac =="
 find build/gen app/src/main/java -name "*.java" > build/sources.txt
@@ -99,6 +99,6 @@ echo "== verifikasi =="
 "$APKSIGNER" verify --verbose build/NataScrape-signed.apk
 "$ZIPALIGN" -c -p 4 build/NataScrape-signed.apk && echo "zipalign OK"
 "$AAPT2" dump badging build/NataScrape-signed.apk | head -n 8
-cp build/NataScrape-signed.apk ./NataScrape-v1.8.1.apk
-ls -lh ./NataScrape-v1.8.1.apk
+cp build/NataScrape-signed.apk ./NataScrape-v1.8.2.apk
+ls -lh ./NataScrape-v1.8.2.apk
 echo "BUILD OK"

@@ -186,6 +186,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Button themeButton;
     private boolean effectiveDark = false;
     private boolean themeSwitching = false;
+    private int restoredTab = 0;
+    private String restoredUrl = "";
     private ValueAnimator statsAnimator;
     private int shownStatsCount = -1;
     private long shownStatsSize = -1;
@@ -194,20 +196,17 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         applyTheme();
+        themeSwitching = false;
+        if (savedInstanceState != null) {
+            restoredTab = savedInstanceState.getInt("tab", 0);
+            restoredUrl = savedInstanceState.getString("url", "");
+        }
         manager = DownloadManager.get(this);
         setContentView(buildUi());
-        // v1.8.1: fade silang tema — separuh kedua setelah recreate.
-        if (getIntent() != null
-                && getIntent().getBooleanExtra("theme_fade", false)) {
-            getIntent().removeExtra("theme_fade");
-            final View decor = getWindow().getDecorView();
-            decor.setAlpha(0f);
-            decor.post(new Runnable() {
-                @Override public void run() {
-                    decor.animate().alpha(1f).setDuration(340)
-                            .setInterpolator(smooth()).start();
-                }
-            });
+        if (restoredUrl != null && !restoredUrl.isEmpty()
+                && urlInput != null) {
+            urlInput.setText(restoredUrl);
+            urlInput.setSelection(restoredUrl.length());
         }
         handleIntent(getIntent(), savedInstanceState == null);
         refresh();
@@ -236,6 +235,15 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         stopPreview();
         manager.removeListener(this);
         super.onPause();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("tab", currentTab);
+        if (urlInput != null) {
+            outState.putString("url", urlInput.getText().toString());
+        }
     }
 
     @Override
@@ -563,48 +571,23 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         if (themeSwitching) return;
         themeSwitching = true;
         final String nextMode = effectiveDark ? "light" : "dark";
+        // commit() (bukan apply) supaya pilihan pasti tersimpan
+        // sebelum recreate membaca ulang tema.
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString(KEY_THEME, nextMode).apply();
-        if (themeButton != null) {
-            themeButton.setEnabled(false);
-            themeButton.animate().rotationBy(360f)
-                    .scaleX(1.18f).scaleY(1.18f)
-                    .setDuration(320).setInterpolator(smooth()).start();
-        }
-        final View decor = getWindow().getDecorView();
-        decor.animate().alpha(0f).setDuration(240)
-                .setStartDelay(140).setInterpolator(smooth())
-                .withEndAction(new Runnable() {
-                    @Override public void run() {
-                        Intent intent = getIntent();
-                        if (intent == null) {
-                            intent = new Intent(Intent.ACTION_MAIN);
-                        }
-                        intent.putExtra("theme_fade", true);
-                        setIntent(intent);
-                        recreate();
-                    }
-                }).start();
+                .putString(KEY_THEME, nextMode).commit();
+        if (themeButton != null) themeButton.setEnabled(false);
+        // Recreate bersih TANPA fade decor: fade alpha decor +
+        // recreate di v1.8.1 meninggalkan ghost/overlap dan
+        // tombol tema macet di Galaxy A56. Transisi jendela
+        // bawaan Android saja yang dipakai.
+        recreate();
     }
 
-    /** Recreate dengan fade silang (dipakai juga radio Pengaturan). */
+    /** Recreate bersih untuk radio tema Pengaturan. */
     private void recreateWithThemeFade() {
         if (themeSwitching) return;
         themeSwitching = true;
-        final View decor = getWindow().getDecorView();
-        decor.animate().alpha(0f).setDuration(240)
-                .setInterpolator(smooth())
-                .withEndAction(new Runnable() {
-                    @Override public void run() {
-                        Intent intent = getIntent();
-                        if (intent == null) {
-                            intent = new Intent(Intent.ACTION_MAIN);
-                        }
-                        intent.putExtra("theme_fade", true);
-                        setIntent(intent);
-                        recreate();
-                    }
-                }).start();
+        recreate();
     }
 
     // ------------------------------------------------- banner clipboard
@@ -2003,6 +1986,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             infoMeta.setText(meta.toString());
             for (int i = 0; i < result.options.size(); i++) {
                 RadioButton radio = new RadioButton(this);
+                radio.setSaveEnabled(false);
                 radio.setId(1000 + i);
                 radio.setText(result.options.get(i).label);
                 radio.setTextColor(COLOR_TEXT);
@@ -2347,13 +2331,24 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private int currentTab = 0;
 
     private void showTab(int tab) {
+        if (tabPages == null) { currentTab = tab; return; }
+        if (tab < 0 || tab >= tabPages.length) tab = 0;
         int previousTab = currentTab;
         currentTab = tab;
-        if (tabPages == null) return;
+        // Halaman lama LANGSUNG GONE (v1.8.2). Crossfade v1.8.1
+        // membiarkan halaman lama VISIBLE di atas halaman baru
+        // selama animasi: teks tumpang tindih (ghosting) dan
+        // sentuhan ketelan halaman tak terlihat, termasuk tombol
+        // tema Beranda yang jadi macet.
         for (int i = 0; i < tabPages.length; i++) {
-            if (i != tab && i != previousTab) {
-                tabPages[i].setVisibility(View.GONE);
-            }
+            tabPages[i].animate().cancel();
+            tabPages[i].setAlpha(1f);
+            tabPages[i].setTranslationX(0f);
+            tabPages[i].setVisibility(i == tab
+                    ? View.VISIBLE : View.GONE);
+            navButtons[i].animate().cancel();
+            navButtons[i].setScaleX(1f);
+            navButtons[i].setScaleY(1f);
             navButtons[i].setTextColor(i == tab ? COLOR_ACCENT : COLOR_MUTED);
             android.graphics.drawable.Drawable[] navDrawables =
                     navButtons[i].getCompoundDrawables();
@@ -2364,44 +2359,16 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             navButtons[i].setTypeface(i == tab
                     ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
-        // v1.8.1: crossfade + slide searah; halaman lama memudar
-        // keluar bersamaan halaman baru masuk (bukan hilang mendadak).
-        final View incoming = tabPages[tab];
-        final int direction = tab >= previousTab ? 1 : -1;
-        incoming.setVisibility(View.VISIBLE);
+        // Hanya halaman masuk yang beranimasi, dari alpha penuh
+        // sebagian supaya tidak pernah ada dua halaman terlihat.
         if (previousTab != tab) {
-            final View outgoing = tabPages[previousTab];
-            outgoing.animate().cancel();
-            outgoing.setVisibility(View.VISIBLE);
-            outgoing.animate().alpha(0f)
-                    .translationX(-direction * dp(28))
-                    .setDuration(240).setInterpolator(smooth())
-                    .withEndAction(new Runnable() {
-                        @Override public void run() {
-                            outgoing.setVisibility(View.GONE);
-                            outgoing.setAlpha(1f);
-                            outgoing.setTranslationX(0f);
-                        }
-                    }).start();
-            incoming.animate().cancel();
-            incoming.setAlpha(0f);
-            incoming.setTranslationX(direction * dp(36));
+            final View incoming = tabPages[tab];
+            final int direction = tab >= previousTab ? 1 : -1;
+            incoming.setAlpha(0.35f);
+            incoming.setTranslationX(direction * dp(24));
             incoming.animate().alpha(1f).translationX(0f)
-                    .setDuration(300).setInterpolator(smooth()).start();
-        } else {
-            incoming.setAlpha(1f);
-            incoming.setTranslationX(0f);
+                    .setDuration(220).setInterpolator(smooth()).start();
         }
-        navButtons[tab].animate().scaleX(1.12f).scaleY(1.12f)
-                .setDuration(150).setInterpolator(smooth())
-                .withEndAction(new Runnable() {
-                    @Override public void run() {
-                        navButtons[tab].animate().scaleX(1f).scaleY(1f)
-                                .setDuration(260)
-                                .setInterpolator(smooth())
-                                .start();
-                    }
-                }).start();
         if (tab == 0) staggerPlatformCards();
         if (tab != 0) stopPreview();
     }
@@ -2442,9 +2409,19 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Button iconButton(int resId, String description) {
         Button button = button("", false);
         button.setContentDescription(description);
-        button.setPadding(dp(12), dp(8), dp(12), dp(8));
+        // Ukuran tetap kecil (v1.8.2): Button bawaan punya
+        // minWidth besar sehingga tombol header jadi pil raksasa
+        // kosong dan ikon menyatu di v1.8.1.
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setPadding(0, 0, 0, 0);
+        button.setGravity(Gravity.CENTER);
         setButtonIcon(button, resId, COLOR_TEXT, false);
         button.setCompoundDrawablePadding(0);
+        button.setLayoutParams(new LinearLayout.LayoutParams(
+                dp(44), dp(44)));
         return button;
     }
 
@@ -2539,7 +2516,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
         shell.addView(nav, matchWrap());
-        showTab(0);
+        currentTab = restoredTab;
+        showTab(restoredTab);
         return shell;
     }
 
@@ -2568,7 +2546,10 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 onThemeToggleClicked();
             }
         });
-        header.addView(themeButton);
+        LinearLayout.LayoutParams themeParams =
+                new LinearLayout.LayoutParams(dp(44), dp(44));
+        themeParams.rightMargin = dp(4);
+        header.addView(themeButton, themeParams);
         Button historyButton = iconButton(R.drawable.ic_history, "Riwayat");
         historyButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showTab(1); }
@@ -3195,10 +3176,17 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         final int known = knownSize;
         final String top = topPlatform;
         final int topN = topCount;
-        // v1.8.1: angka statistik count-up halus dari nilai lama.
+        // Count-up hanya dari nilai yang sudah tampil; tampilan
+        // pertama langsung nilai akhir (bukan mulai dari 0 B).
         if (statsAnimator != null) statsAnimator.cancel();
-        final int fromCount = shownStatsCount < 0 ? 0 : shownStatsCount;
-        final long fromSize = shownStatsSize < 0 ? 0 : shownStatsSize;
+        if (shownStatsCount < 0) {
+            shownStatsCount = fileCount;
+            shownStatsSize = sizeBytes;
+            setStatsText(fileCount, sizeBytes, known, top, topN);
+            return;
+        }
+        final int fromCount = shownStatsCount;
+        final long fromSize = shownStatsSize;
         if (fromCount == fileCount && fromSize == sizeBytes) {
             setStatsText(fileCount, sizeBytes, known, top, topN);
             return;
@@ -3230,11 +3218,22 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
     private void setStatsText(int fileCount, long sizeBytes, int knownSize,
                               String topPlatform, int topCount) {
+        String sizePart;
+        if (fileCount == 0) {
+            sizePart = "";
+        } else if (knownSize == 0) {
+            // Riwayat lama belum mencatat ukuran: jangan tampilkan
+            // "total 0 B" yang membingungkan.
+            sizePart = " \u2022 ukuran belum tercatat (riwayat lama)";
+        } else if (knownSize < fileCount) {
+            sizePart = " \u2022 total " + formatBytes(sizeBytes)
+                    + " (dari " + knownSize + " file yang ukurannya "
+                    + "tercatat)";
+        } else {
+            sizePart = " \u2022 total " + formatBytes(sizeBytes);
+        }
         String stats = "Statistik unduhan: " + fileCount + " file"
-                + " \u2022 total " + formatBytes(sizeBytes)
-                + (knownSize < fileCount
-                        ? " (dari " + knownSize + " file yang ukurannya "
-                                + "tercatat)" : "")
+                + sizePart
                 + "\nPlatform tersering: " + topPlatform
                 + (topCount > 0 ? " (" + topCount + "x)" : "");
         if (historyStatsText != null) historyStatsText.setText(stats);
@@ -3302,19 +3301,28 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         general.addView(themeLabel);
         RadioGroup themeGroup = new RadioGroup(this);
         themeGroup.setOrientation(RadioGroup.HORIZONTAL);
+        // Jangan simpan/pulihkan state radio (v1.8.2): state
+        // checked lama yang dipulihkan Android setelah recreate
+        // membuat dua radio tampil terpilih sekaligus.
+        themeGroup.setSaveEnabled(false);
         final String[] themeModes = {"system", "light", "dark"};
         String[] themeLabels = {"Ikuti sistem", "Terang", "Gelap"};
         String currentTheme = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getString(KEY_THEME, "system");
         for (int i = 0; i < themeModes.length; i++) {
             RadioButton themeRadio = new RadioButton(this);
+            themeRadio.setSaveEnabled(false);
             themeRadio.setId(3000 + i);
             themeRadio.setText(themeLabels[i]);
             themeRadio.setTextColor(COLOR_TEXT);
             themeRadio.setTextSize(14);
             themeGroup.addView(themeRadio);
+        }
+        themeGroup.clearCheck();
+        for (int i = 0; i < themeModes.length; i++) {
             if (themeModes[i].equals(currentTheme)) {
                 themeGroup.check(3000 + i);
+                break;
             }
         }
         themeGroup.setOnCheckedChangeListener(
@@ -3330,7 +3338,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                                 .getString(KEY_THEME, "system");
                         if (mode.equals(saved)) return;
                         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                                .putString(KEY_THEME, mode).apply();
+                                .putString(KEY_THEME, mode).commit();
                         recreateWithThemeFade();
                     }
                 });

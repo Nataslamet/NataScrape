@@ -1,49 +1,62 @@
-# NataScrape v1.8.1
+# NataScrape v1.8.2
 
-Ganti tema langsung dari Beranda + animasi lebih halus, atas
-permintaan Nata (20 Desember 2026): ganti tema jangan harus masuk
-Pengaturan dulu, dan animasinya dibuat smooth dan bagus.
+Perbaikan bug fatal tema/animasi dari video tes Nata (20 Desember
+2026 13:58 WIB, v1.8.1 di Galaxy A56): tombol tema Beranda macet
+(sekali ke Terang tidak bisa balik Gelap), radio tema Pengaturan
+tampil dua-duanya terpilih dan Gelap tidak menerapkan, ghosting/
+overlap saat pindah tab dan tema, tombol header Beranda jadi pil
+raksasa kosong dengan ikon menyatu, dan statistik menampilkan
+"6 file total 0 B".
 
-## Yang baru
+## Sebabnya
 
-- **Tombol tema di header Beranda**: ikon matahari/bulan outline
-  bersih di kanan atas, sekali ketuk langsung berganti
-  Terang <-> Gelap. Ikon menunjukkan tujuan (bulan = ke Gelap,
-  matahari = ke Terang), berputar saat diganti, lalu layar
-  **fade silang** ke tema baru.
-- Pilihan tersimpan dan **sinkron dengan Pengaturan**: radio
-  Terang/Gelap/Ikuti sistem di Pengaturan → Umum tetap ada dan
-  mengikuti pilihan terakhir. Bila pilihan sekarang Ikuti sistem,
-  ketukan pertama di Beranda menetapkan kebalikan dari tema
-  efektif yang sedang tampil.
-- **Animasi ditingkatkan** (native Android, tanpa library):
-  interpolator halus konsisten di semua animasi, **crossfade**
-  antar tab (halaman lama memudar keluar bersamaan yang baru
-  masuk), **shared-element-like** saat buka preview (thumbnail
-  membesar, dialog layar penuh tumbuh menyambung dari kartu),
-  **ripple + elevasi** di kartu dan tombol utama, baris riwayat
-  link/download masuk bergantian, banner clipboard muncul
-  beranimasi, dan angka **statistik count-up** halus.
+- Crossfade antar tab membiarkan halaman lama tetap terlihat di
+  atas halaman baru selama animasi: teks tumpang tindih dan
+  sentuhan ketelan halaman tak terlihat, termasuk tombol tema.
+- Fade alpha seluruh layar sebelum recreate tema meninggalkan
+  ghost dan state transisi yang macet.
+- State checked radio lama dipulihkan Android setelah recreate,
+  sehingga dua radio tema tampil terpilih sekaligus.
+- Tombol header memakai minWidth bawaan Button yang besar,
+  sehingga jadi pil raksasa kosong.
+- Statistik menghitung naik dari 0 dan riwayat lama memang belum
+  mencatat ukuran file, sehingga tampil "total 0 B".
+
+## Yang diperbaiki
+
+- **Transisi tab bersih**: halaman lama langsung hilang, hanya
+  halaman masuk yang beranimasi singkat. Tidak ada lagi dua
+  halaman terlihat bersamaan dan tidak ada lapisan tak terlihat
+  yang menelan sentuhan.
+- **Ganti tema bersih**: pilihan tema disimpan dengan commit,
+  lalu recreate langsung tanpa fade decor. Tombol bulan/matahari
+  di Beranda bisa bolak-balik Terang/Gelap berkali-kali; tab dan
+  link yang sedang diketik dipertahankan setelah ganti tema.
+- **Radio tema tepat satu**: radio tidak lagi menyimpan state,
+  pilihan dibersihkan lalu ditandai sekali sesuai tema tersimpan,
+  sinkron dengan tombol tema Beranda.
+- **Header rapi**: tombol roda gigi kiri, tema + riwayat kanan,
+  masing-masing ikon outline tetap 44dp, tidak lagi pil raksasa.
+- **Statistik jujur**: tampilan pertama langsung nilai akhir;
+  riwayat lama yang ukurannya belum tercatat tampil sebagai
+  "ukuran belum tercatat (riwayat lama)", bukan "total 0 B".
 
 ## Catatan jujur
 
-- Ukuran tetap kecil apa adanya: **±174 KB**. Animasi halus tidak
-  butuh file besar dan tidak ada file penggelembung.
-- Platform/rantai cadangan tidak berubah dari v1.8.0. Data yang
+- Platform/rantai cadangan tidak berubah dari v1.8.1. Data yang
   terkirim saat cadangan pihak ketiga dipakai tetap
   **link + alamat IP HP** ke server layanan yang kepakai.
   Tanpa izin `REQUEST_INSTALL_PACKAGES` (tetap dicabut sejak
   v1.6.3); update lewat folder Download seperti v1.7.1.
-- **Belum terbukti di HP**: tombol tema dan animasi baru ini baru
-  lulus build dari komputer riset, belum dicoba di Galaxy A56.
-  Tesnya: ketuk ikon bulan/matahari di Beranda (tema langsung
-  berganti + fade), cek radio tema di Pengaturan ikut berubah,
-  pindah-pindah tab, buka preview layar penuh, lihat statistik
-  riwayat count-up.
+- **Belum terbukti di HP**: perbaikan ini baru lulus build dari
+  komputer riset, belum dicoba di Galaxy A56. Tesnya: ketuk
+  tombol tema Beranda bolak-balik beberapa kali, cek radio tema
+  di Pengaturan tepat satu terpilih, pindah-pindah tab tanpa
+  ghosting, dan lihat statistik riwayat.
 
 ## File
 
-- `NataScrape-v1.8.1.apk` — universal (semua arsitektur CPU),
+- `NataScrape-v1.8.2.apk` — universal (semua arsitektur CPU),
   Android 8 ke atas, ±174 KB, ditandatangani keystore yang sama
   dengan versi sebelumnya jadi bisa langsung menimpa instalasi
   lama tanpa uninstall.
