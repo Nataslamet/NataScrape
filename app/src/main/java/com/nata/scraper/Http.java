@@ -539,18 +539,76 @@ public final class Http {
     }
 
     public byte[] getBytes(String url, String referer) throws IOException {
+        return getBytesInfo(url, referer).bytes;
+    }
+
+    /** Hasil getBytes + status/content-type untuk diagnostik. */
+    public static final class BytesResult {
+        public final byte[] bytes;
+        public final int status;
+        public final String contentType;
+
+        BytesResult(byte[] bytes, int status, String contentType) {
+            this.bytes = bytes;
+            this.status = status;
+            this.contentType = contentType == null ? "" : contentType;
+        }
+    }
+
+    /**
+     * Seperti getBytes, tapi status HTTP + content-type ikut
+     * dikembalikan supaya kegagalan thumbnail bisa dicatat
+     * teredaksi (host/status/tipe saja, tanpa query/token).
+     * Status non-2xx tetap melempar IOException berpesan
+     * "HTTP <status> ...".
+     */
+    public BytesResult getBytesInfo(String url, String referer)
+            throws IOException {
+        return getBytesInfo(url, referer, 64L * 1024 * 1024, false);
+    }
+
+    /**
+     * Varian berbatas untuk thumbnail (v1.8.5): content-type dan
+     * content-length dicek SEBELUM body dibaca, jadi respons
+     * bukan gambar atau kegedean ditolak tanpa menghabiskan
+     * kuota/memori membaca body-nya. Batas juga ditegakkan saat
+     * streaming untuk server tanpa content-length.
+     */
+    public BytesResult getBytesInfo(String url, String referer,
+                                    long maxBytes,
+                                    boolean requireImage)
+            throws IOException {
         HttpURLConnection conn = openStream(url, referer);
-        try (InputStream in = wrap(conn)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[64 * 1024];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-                if (out.size() > 64 * 1024 * 1024) {
-                    throw new IOException("Respons terlalu besar");
-                }
+        try {
+            int status = conn.getResponseCode();
+            String type = conn.getContentType();
+            long length = conn.getContentLengthLong();
+            String typeLower = type == null ? ""
+                    : type.toLowerCase(java.util.Locale.US);
+            if (requireImage && !typeLower.startsWith("image/")) {
+                throw new IOException("HTTP " + status + ", tipe "
+                        + (type == null ? "(kosong)" : type)
+                        + ", bukan gambar, body tidak dibaca");
             }
-            return out.toByteArray();
+            if (length > maxBytes) {
+                throw new IOException("HTTP " + status + ", tipe "
+                        + (type == null ? "(kosong)" : type)
+                        + ", ukuran " + length + " byte melebihi "
+                        + "batas " + maxBytes + ", body tidak dibaca");
+            }
+            try (InputStream in = wrap(conn)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                    if (out.size() > maxBytes) {
+                        throw new IOException("Respons melebihi batas "
+                                + maxBytes + " byte");
+                    }
+                }
+                return new BytesResult(out.toByteArray(), status, type);
+            }
         } finally {
             conn.disconnect();
         }

@@ -65,6 +65,9 @@ public final class ProfileScraper {
     public static final class Profile {
         public final String platform;
         public final String username;
+        /** Layanan pihak ketiga yang menangani daftar ini (mis.
+         *  FastDL/InDown); kosong bila jalur langsung (TikTok). */
+        public String service = "";
         public final List<Item> items = new ArrayList<>();
         public final List<String> log = new ArrayList<>();
 
@@ -82,7 +85,8 @@ public final class ProfileScraper {
             Pattern.CASE_INSENSITIVE);
     private static final String[] IG_RESERVED = {
             "p", "reel", "reels", "stories", "explore", "accounts",
-            "direct", "tv", "about", "developer", "legal"};
+            "direct", "tv", "about", "developer", "legal",
+            "login", "www", "help", "privacy"};
 
     private ProfileScraper() {
     }
@@ -105,6 +109,76 @@ public final class ProfileScraper {
 
     public static boolean isProfileUrl(String url) {
         return profileUsername(url) != null;
+    }
+
+    // Akhiran domain yang membuat teks dianggap domain, bukan
+    // username polos (mis. "instagram.com" bukan username).
+    private static final String[] DOMAIN_SUFFIXES = {
+            ".com", ".net", ".org", ".id", ".co", ".io", ".me",
+            ".app", ".xyz", ".site", ".online", ".info", ".tv"};
+
+    /**
+     * Username polos (v1.8.4): teks tanpa domain seperti
+     * "jkt48.delynn" atau "@jkt48.delynn" di kolom input utama.
+     * Mengembalikan username tanpa "@", atau null bila teks bukan
+     * username valid (URL/domain, kata cadangan IG, teks bebas
+     * berspasi, kosong, kepanjangan). Murni, bisa dites JVM.
+     */
+    public static String bareUsername(String text) {
+        if (text == null) return null;
+        String user = text.trim();
+        if (user.startsWith("@")) user = user.substring(1);
+        // Slash di akhir saja diterima ("jkt48.delynn/"); slash
+        // lain tetap ditolak regex di bawah.
+        if (user.endsWith("/")) {
+            user = user.substring(0, user.length() - 1);
+        }
+        if (user.isEmpty() || user.length() > 30) return null;
+        if (!user.matches("[A-Za-z0-9._]+")) return null;
+        if (user.startsWith(".") || user.endsWith(".")
+                || user.contains("..")) {
+            return null;
+        }
+        String lower = user.toLowerCase(java.util.Locale.US);
+        for (String reserved : IG_RESERVED) {
+            if (reserved.equals(lower)) return null;
+        }
+        for (String suffix : DOMAIN_SUFFIXES) {
+            if (lower.endsWith(suffix)) return null;
+        }
+        return user;
+    }
+
+    private static final Pattern SCHEMELESS_PROFILE = Pattern.compile(
+            "^(?:www\\.)?(instagram\\.com|tiktok\\.com)/\\S+$",
+            Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Link profil tanpa skema (v1.8.4): "instagram.com/jkt48.delynn",
+     * "www.instagram.com/jkt48.delynn", "tiktok.com/@user".
+     * Mengembalikan URL profil kanonis ber-https, atau null bila
+     * bukan link profil tanpa skema (termasuk link yang sudah
+     * ber-https, link postingan/reel, dan domain mirip-mirip).
+     * Murni, bisa dites JVM.
+     */
+    public static String schemelessProfileUrl(String text) {
+        if (text == null) return null;
+        String raw = text.trim();
+        Matcher m = SCHEMELESS_PROFILE.matcher(raw);
+        if (!m.matches()) return null;
+        String username = profileUsername(raw);
+        if (username == null) return null;
+        String platform = m.group(1).toLowerCase(java.util.Locale.US)
+                .startsWith("tiktok") ? "TikTok" : "Instagram";
+        return profileUrlFor(platform, username);
+    }
+
+    /** URL profil kanonis dari username polos + platform pilihan. */
+    public static String profileUrlFor(String platform, String username) {
+        if ("TikTok".equals(platform)) {
+            return "https://www.tiktok.com/@" + username;
+        }
+        return "https://www.instagram.com/" + username + "/";
     }
 
     public static Profile fetch(String url, boolean thirdPartyEnabled)
@@ -214,6 +288,7 @@ public final class ProfileScraper {
     private static Profile instagramProfileViaKsearch(
             String host, String label, String username) throws Exception {
         Profile profile = new Profile("Instagram", username);
+        profile.service = label;
         Http http = new Http();
         String home = "https://" + host + "/en";
         Http.Response page = http.get(home, Http.UA_MOBILE, null);
@@ -250,10 +325,7 @@ public final class ProfileScraper {
         int mediaNo = 0;
         for (int b = 1; b < blocks.length; b++) {
             String block = blocks[b];
-            String thumb = "";
-            Matcher img = Pattern.compile("<img[^>]+src=\"([^\"]+)\"")
-                    .matcher(block);
-            if (img.find()) thumb = unescapeHtml(img.group(1));
+            String thumb = profileThumbUrl(block, host);
             String videoUrl = "";
             String imageUrl = "";
             Matcher links = Pattern.compile(
@@ -297,6 +369,153 @@ public final class ProfileScraper {
                     + ": respons ok tapi tanpa media profil");
         }
         return profile;
+    }
+
+    /**
+     * URL thumbnail dari satu blok download-items (v1.8.5).
+     * Parser lama hanya membaca src="..." sehingga thumbnail IG
+     * kosong di grid bila layanan memakai data-src/srcset, kutip
+     * tunggal, URL protocol-relative/relatif, atau slash
+     * ter-escape (terbukti merah di fixture sintetis; grid TikTok
+     * aman karena coverUrl-nya URL absolut biasa). Di sini semua
+     * kandidat img dicoba berurutan data-src, data-lazy-src, src,
+     * srcset; placeholder/data URI/avatar dilewati; URL
+     * dinormalisasi jadi absolut https. Murni, bisa dites JVM.
+     * Mengembalikan "" bila tidak ada kandidat layak.
+     */
+    public static String profileThumbUrl(String block,
+                                         String serviceHost) {
+        if (block == null) return "";
+        Matcher imgs = Pattern.compile("<img\\b[^>]*>",
+                Pattern.CASE_INSENSITIVE).matcher(block);
+        String[] attrs = {"data-src", "data-lazy-src", "src",
+                "srcset", "data-srcset"};
+        // Kumpulkan semua kandidat dulu: img pertama bisa avatar/
+        // logo layanan tanpa penanda class/alt/id, jadi utamakan
+        // kandidat bukan avatar/logo dan bukan dari host layanan
+        // sendiri; kandidat host layanan hanya cadangan terakhir.
+        List<String> candidates = new ArrayList<>();
+        while (imgs.find()) {
+            String tag = imgs.group();
+            String marker = (attrValue(tag, "class") + " "
+                    + attrValue(tag, "alt") + " "
+                    + attrValue(tag, "id"))
+                    .toLowerCase(java.util.Locale.US);
+            if (marker.contains("avatar")
+                    || marker.contains("profile-pic")
+                    || marker.contains("profile_pic")
+                    || marker.contains("profile picture")
+                    || marker.contains("profile_picture")
+                    || marker.contains("logo")) {
+                continue;
+            }
+            for (String attr : attrs) {
+                String raw = attrValue(tag, attr);
+                if (raw.isEmpty()) continue;
+                if (attr.endsWith("srcset")) {
+                    raw = firstSrcsetUrl(raw);
+                }
+                String url = normalizeThumbUrl(raw, serviceHost);
+                if (!url.isEmpty()) candidates.add(url);
+            }
+        }
+        String serviceFallback = "";
+        for (String url : candidates) {
+            String lower = url.toLowerCase(java.util.Locale.US);
+            // Avatar/logo dari path URL, walau tanpa penanda di tag.
+            if (lower.contains("avatar")
+                    || lower.contains("/profile")
+                    || lower.contains("profile-pic")
+                    || lower.contains("profile_pic")
+                    || lower.contains("/logo")
+                    || lower.contains("logo.")) {
+                continue;
+            }
+            if (isServiceHost(url, serviceHost)) {
+                if (serviceFallback.isEmpty()) {
+                    serviceFallback = url;
+                }
+                continue;
+            }
+            return url;
+        }
+        return serviceFallback;
+    }
+
+    /**
+     * Kandidat pertama srcset tanpa memotong URL berkoma:
+     * pemisah kandidat adalah deskriptor " <angka>w," /
+     * " <angka>x,", bukan koma polos di dalam URL.
+     */
+    private static String firstSrcsetUrl(String raw) {
+        String first = raw.trim().split(
+                "\\s+\\d+(?:\\.\\d+)?[wx]\\s*,\\s*")[0].trim();
+        // Buang deskriptor di akhir kandidat tunggal.
+        return first.replaceFirst("\\s+\\d+(?:\\.\\d+)?[wx]$", "")
+                .trim();
+    }
+
+    private static boolean isServiceHost(String url,
+                                         String serviceHost) {
+        if (serviceHost == null || serviceHost.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            String host = new java.net.URL(url).getHost()
+                    .toLowerCase(java.util.Locale.US);
+            String service = serviceHost.trim()
+                    .toLowerCase(java.util.Locale.US);
+            return host.equals(service)
+                    || host.endsWith("." + service);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Nilai atribut HTML (kutip ganda/tunggal/tanpa kutip). */
+    private static String attrValue(String tag, String name) {
+        Matcher m = Pattern.compile("(?<![-\\w])" + Pattern.quote(name)
+                + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))",
+                Pattern.CASE_INSENSITIVE).matcher(tag);
+        if (!m.find()) return "";
+        for (int g = 1; g <= 3; g++) {
+            if (m.group(g) != null) return m.group(g).trim();
+        }
+        return "";
+    }
+
+    /** Normalisasi kandidat thumbnail jadi URL absolut https. */
+    private static String normalizeThumbUrl(String raw,
+                                            String serviceHost) {
+        String url = unescapeHtml(raw.trim())
+                .replace("\\/", "/")
+                .replace("\\u0026", "&")
+                .replace("\\u002F", "/")
+                .replace("\\u002f", "/");
+        String lower = url.toLowerCase(java.util.Locale.US);
+        if (url.isEmpty() || lower.startsWith("data:")
+                || lower.startsWith("blob:")
+                || lower.startsWith("javascript:")
+                || lower.contains("placeholder")
+                || lower.contains("blank.gif")
+                || lower.contains("spacer")
+                || lower.contains("1x1")) {
+            return "";
+        }
+        // Spasi mentah membuat new URL() gagal; encode.
+        url = url.replace(" ", "%20");
+        if (url.startsWith("//")) return "https:" + url;
+        if (lower.startsWith("http://")) {
+            // targetSdk 34 menolak cleartext; naikkan ke https.
+            return "https://" + url.substring("http://".length());
+        }
+        if (lower.startsWith("https://")) {
+            return url;
+        }
+        String host = serviceHost == null ? "" : serviceHost.trim();
+        if (host.isEmpty()) return "";
+        if (url.startsWith("/")) return "https://" + host + url;
+        return "https://" + host + "/" + url;
     }
 
     private static String formVar(String html, String name) {

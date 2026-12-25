@@ -75,6 +75,8 @@ public final class DownloadManager {
     public boolean queueRunning = false;
 
     private volatile boolean cancelled = false;
+    /** Snapshot mode tanpa riwayat saat unduhan dimulai (v1.8.3). */
+    private volatile boolean currentJobNoHistory = false;
     private volatile HttpURLConnection activeConnection = null;
     private String downloadingTitle = "";
 
@@ -123,9 +125,26 @@ public final class DownloadManager {
         notifyListeners();
     }
 
+    /**
+     * Catat hasil unduhan ke riwayat, kecuali unduhan ini dimulai
+     * saat mode tanpa riwayat aktif (v1.8.3). Statistik diturunkan
+     * dari riwayat, jadi ikut tidak bertambah.
+     */
+    private void recordHistory(HistoryStore.Entry entry) {
+        if (!PrivacyMode.shouldRecordDownload(currentJobNoHistory,
+                PrivacyMode.isNoHistoryEnabled(context))) {
+            return;
+        }
+        historyStore.add(entry);
+    }
+
     /** Catat link yang dianalisis (berhasil/gagal) ke riwayat link. */
     private void recordLink(String url, String platform, String title,
                             String username) {
+        if (!PrivacyMode.shouldRecordLink(
+                PrivacyMode.isNoHistoryEnabled(context))) {
+            return;
+        }
         linkHistoryStore.add(new LinkHistoryStore.Entry(url,
                 platform == null ? "" : platform,
                 title == null ? "" : title,
@@ -214,6 +233,13 @@ public final class DownloadManager {
                     recordLink(url, profile.platform,
                             "Profil @" + profile.username,
                             profile.username);
+                    // Log profil (termasuk diagnostik thumbnail
+                    // teredaksi dari grid) bisa disalin user.
+                    StringBuilder profileLog = new StringBuilder();
+                    for (String line : profile.log) {
+                        profileLog.append(line).append('\n');
+                    }
+                    lastLog = profileLog.toString();
                     post(new Runnable() {
                         @Override
                         public void run() {
@@ -253,6 +279,8 @@ public final class DownloadManager {
                                  final List<ProfileScraper.Item> items) {
         if (isBusy() || items == null || items.isEmpty()) return;
         downloading = true;
+        currentJobNoHistory =
+                PrivacyMode.isNoHistoryEnabled(context);
         queueRunning = true;
         cancelled = false;
         progressPercent = 0;
@@ -306,7 +334,7 @@ public final class DownloadManager {
                                 });
                         ok++;
                         savedAll.add(saved);
-                        historyStore.add(new HistoryStore.Entry(
+                        recordHistory(new HistoryStore.Entry(
                                 item.title, platform,
                                 "Profil @" + username,
                                 System.currentTimeMillis(), saved.location,
@@ -387,6 +415,8 @@ public final class DownloadManager {
                               final Models.MediaOption option) {
         if (isBusy() || scraped == null || option == null) return;
         downloading = true;
+        currentJobNoHistory =
+                PrivacyMode.isNoHistoryEnabled(context);
         cancelled = false;
         progressPercent = 0;
         progressDetail = "";
@@ -412,7 +442,7 @@ public final class DownloadManager {
                                     updateProgress(percent, detail);
                                 }
                             });
-                    historyStore.add(new HistoryStore.Entry(
+                    recordHistory(new HistoryStore.Entry(
                             scraped.title.isEmpty() ? saved.fileName : scraped.title,
                             scraped.platform, option.label,
                             System.currentTimeMillis(), saved.location,
@@ -452,6 +482,8 @@ public final class DownloadManager {
         final List<Models.MediaOption> images = scraped.imageOptions();
         if (images.size() < 2) return;
         downloading = true;
+        currentJobNoHistory =
+                PrivacyMode.isNoHistoryEnabled(context);
         cancelled = false;
         progressPercent = 0;
         progressDetail = "";
@@ -501,7 +533,7 @@ public final class DownloadManager {
                         ok++;
                         savedAll.add(saved);
                         lastLocation = saved.location;
-                        historyStore.add(new HistoryStore.Entry(
+                        recordHistory(new HistoryStore.Entry(
                                 scraped.title.isEmpty() ? saved.fileName
                                         : scraped.title,
                                 scraped.platform, option.label,
@@ -581,6 +613,8 @@ public final class DownloadManager {
             source = lastSaved.get(0);
         }
         downloading = true;
+        currentJobNoHistory =
+                PrivacyMode.isNoHistoryEnabled(context);
         cancelled = false;
         progressPercent = 0;
         progressDetail = "";
@@ -617,7 +651,7 @@ public final class DownloadManager {
                     }
                     final MediaSaver.Result saved = MediaSaver.save(
                             context, temp, Models.Kind.VIDEO);
-                    historyStore.add(new HistoryStore.Entry(saved.fileName,
+                    recordHistory(new HistoryStore.Entry(saved.fileName,
                             "Kompres " + targetShortSide + "p",
                             "MP4 hasil kompres di HP",
                             System.currentTimeMillis(), saved.location,
@@ -816,6 +850,8 @@ public final class DownloadManager {
     public void startQueue(final List<String> urls) {
         if (isBusy() || urls == null || urls.isEmpty()) return;
         downloading = true;
+        currentJobNoHistory =
+                PrivacyMode.isNoHistoryEnabled(context);
         queueRunning = true;
         cancelled = false;
         progressPercent = 0;
@@ -909,7 +945,7 @@ public final class DownloadManager {
                                         });
                                 photoOk++;
                                 savedAll.add(saved);
-                                historyStore.add(new HistoryStore.Entry(
+                                recordHistory(new HistoryStore.Entry(
                                         baseTitle, scraped.platform,
                                         images.get(j).label,
                                         System.currentTimeMillis(),
@@ -943,7 +979,7 @@ public final class DownloadManager {
                                         }
                                     });
                             savedAll.add(saved);
-                            historyStore.add(new HistoryStore.Entry(baseTitle,
+                            recordHistory(new HistoryStore.Entry(baseTitle,
                                     scraped.platform, best.label,
                                     System.currentTimeMillis(),
                                     saved.location, saved.uri.toString(),
@@ -1165,6 +1201,8 @@ public final class DownloadManager {
     public void startAudioBatch(final List<HistoryStore.Entry> entries) {
         if (isBusy() || entries == null || entries.isEmpty()) return;
         downloading = true;
+        currentJobNoHistory =
+                PrivacyMode.isNoHistoryEnabled(context);
         queueRunning = true;
         cancelled = false;
         progressPercent = 0;
@@ -1204,7 +1242,7 @@ public final class DownloadManager {
                         MediaSaver.Result saved = MediaSaver.save(
                                 context, audioTemp, Models.Kind.AUDIO);
                         savedAll.add(saved);
-                        historyStore.add(new HistoryStore.Entry(
+                        recordHistory(new HistoryStore.Entry(
                                 entry.title, entry.platform,
                                 "Audio M4A (ekstrak batch)",
                                 System.currentTimeMillis(), saved.location,

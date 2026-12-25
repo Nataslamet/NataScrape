@@ -55,6 +55,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -105,6 +106,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private static final String KEY_THEME = "theme_mode"; // system|light|dark
     private static final String KEY_CLIP_OFFERED = "clipboard_offered";
     private static final String KEY_QUOTA_WARN = "quota_warn";
+    /** Platform terakhir untuk username polos (v1.8.4). */
+    private static final String KEY_PROFILE_PLATFORM =
+            "profile_platform_last";
     /** Ambang peringatan hemat kuota di data seluler (50 MB). */
     private static final long QUOTA_WARN_BYTES = 50L * 1024 * 1024;
     private static final Pattern URL_PATTERN =
@@ -152,6 +156,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private TextView progressText;
     private TextView statusText;
     private TextView messageText;
+    private TextView noHistoryBanner;
     private LinearLayout clipboardBanner;
     private TextView clipboardBannerText;
     private String clipboardBannerUrl = "";
@@ -167,6 +172,10 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Models.ScrapeResult shownResult = null;
     private boolean rebuildingOptions = false;
     private final Map<String, Bitmap> thumbCache = new HashMap<>();
+    private final java.util.Set<String> thumbLoading =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    private final java.util.Set<String> thumbFailed =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
     // v1.8.0 animasi + fitur riwayat/hemat kuota.
     private final List<View> platformCards = new ArrayList<>();
     private View shimmerView;
@@ -795,7 +804,24 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private void onAnalyzeClicked() {
         List<String> urls = extractUrls(urlInput.getText().toString());
         if (urls.isEmpty()) {
-            toast("Masukkan link yang valid dulu (diawali https://).");
+            // Link profil tanpa skema (v1.8.4):
+            // "instagram.com/jkt48.delynn" / "tiktok.com/@user"
+            // langsung ke alur profil, platform sudah jelas.
+            String schemeless = ProfileScraper.schemelessProfileUrl(
+                    urlInput.getText().toString());
+            if (schemeless != null) {
+                onProfileClicked(schemeless);
+                return;
+            }
+            // Username polos (v1.8.4): "jkt48.delynn" / "@jkt48.delynn"
+            // tanpa domain -> tanya platform, lalu alur profil biasa.
+            String bare = ProfileScraper.bareUsername(
+                    urlInput.getText().toString());
+            if (bare != null) {
+                showBareUsernameDialog(bare);
+            } else {
+                toast("Masukkan link yang valid dulu (diawali https://).");
+            }
             return;
         }
         if (urls.size() > 1) {
@@ -810,9 +836,18 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
     /** Unduh dari profil (v1.7.0): daftar postingan -> centang -> antre. */
     private void onProfileClicked(String url) {
+        if (manager.isBusy()) {
+            toast("Lagi ada proses jalan. Tunggu selesai dulu, "
+                    + "baru buka profil.");
+            return;
+        }
         manager.loadProfile(url, new DownloadManager.ProfileCallback() {
             @Override
             public void onProfile(ProfileScraper.Profile profile) {
+                // Callback bisa tiba setelah activity ditutup
+                // (Back saat daftar dimuat); menampilkan dialog
+                // sesudah itu melempar BadTokenException.
+                if (isFinishing() || isDestroyed()) return;
                 showProfileDialog(profile);
             }
 
@@ -823,62 +858,679 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         });
     }
 
-    private void showProfileDialog(final ProfileScraper.Profile profile) {
-        final boolean[] checked = new boolean[profile.items.size()];
-        String[] labels = new String[profile.items.size()];
-        for (int i = 0; i < profile.items.size(); i++) {
-            String title = profile.items.get(i).title;
-            if (title.length() > 90) title = title.substring(0, 90) + "\u2026";
-            labels[i] = title;
-        }
-        android.app.AlertDialog profileDialog =
+    /** Pilihan platform untuk username polos (v1.8.4); pilihan
+     *  terakhir diingat dan jadi pilihan awal berikutnya. */
+    private void showBareUsernameDialog(final String username) {
+        final String[] platforms = {"Instagram", "TikTok"};
+        String last = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString(KEY_PROFILE_PLATFORM, "Instagram");
+        final int[] chosen = {"TikTok".equals(last) ? 1 : 0};
+        android.app.AlertDialog dialog =
                 new android.app.AlertDialog.Builder(this)
-                .setTitle(profile.platform + " @" + profile.username
-                        + " (" + profile.items.size() + " postingan)")
-                .setMultiChoiceItems(labels, checked,
+                .setTitle("Profil @" + username + " di mana?")
+                .setSingleChoiceItems(platforms, chosen[0],
                         new android.content.DialogInterface
-                                .OnMultiChoiceClickListener() {
+                                .OnClickListener() {
                             @Override
                             public void onClick(
-                                    android.content.DialogInterface dialog,
-                                    int which, boolean isChecked) {
-                                checked[which] = isChecked;
+                                    android.content.DialogInterface d,
+                                    int which) {
+                                chosen[0] = which;
                             }
                         })
-                .setPositiveButton("Unduh terpilih",
-                        new android.content.DialogInterface.OnClickListener() {
+                .setPositiveButton("Lihat profil",
+                        new android.content.DialogInterface
+                                .OnClickListener() {
                             @Override
                             public void onClick(
-                                    android.content.DialogInterface dialog,
+                                    android.content.DialogInterface d,
                                     int which) {
-                                List<ProfileScraper.Item> picked =
-                                        new ArrayList<>();
-                                for (int i = 0; i < checked.length; i++) {
-                                    if (checked[i]) {
-                                        picked.add(profile.items.get(i));
-                                    }
-                                }
-                                if (picked.isEmpty()) {
-                                    toast("Centang dulu postingan yang "
-                                            + "mau diunduh.");
-                                    return;
-                                }
-                                downloadProfileItems(profile, picked);
-                            }
-                        })
-                .setNeutralButton("Unduh semua",
-                        new android.content.DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(
-                                    android.content.DialogInterface dialog,
-                                    int which) {
-                                downloadProfileItems(profile,
-                                        profile.items);
+                                String platform = platforms[chosen[0]];
+                                getSharedPreferences(PREFS, MODE_PRIVATE)
+                                        .edit()
+                                        .putString(KEY_PROFILE_PLATFORM,
+                                                platform)
+                                        .apply();
+                                onProfileClicked(ProfileScraper
+                                        .profileUrlFor(platform,
+                                                username));
                             }
                         })
                 .setNegativeButton("Batal", null)
                 .show();
+        styleAppDialog(dialog);
+        animateDialog(dialog);
+    }
+
+    /** Samakan warna dialog bawaan dengan tema aplikasi (v1.8.4). */
+    private void styleAppDialog(
+            final android.app.AlertDialog dialog) {
+        if (dialog.getWindow() != null) {
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(20));
+            bg.setColor(COLOR_CARD);
+            bg.setStroke(dp(1), COLOR_CARD_STROKE);
+            dialog.getWindow().setBackgroundDrawable(bg);
+        }
+        View title = dialog.findViewById(getResources().getIdentifier(
+                "alertTitle", "id", "android"));
+        if (title instanceof TextView) {
+            ((TextView) title).setTextColor(COLOR_TEXT);
+        }
+        int[] buttonIds = {
+                android.content.DialogInterface.BUTTON_POSITIVE,
+                android.content.DialogInterface.BUTTON_NEGATIVE,
+                android.content.DialogInterface.BUTTON_NEUTRAL};
+        for (int id : buttonIds) {
+            Button button = dialog.getButton(id);
+            if (button != null) button.setTextColor(COLOR_ACCENT);
+        }
+        if (dialog.getListView() != null) {
+            dialog.getListView().post(new Runnable() {
+                @Override public void run() {
+                    for (int i = 0;
+                            i < dialog.getListView().getChildCount();
+                            i++) {
+                        View child =
+                                dialog.getListView().getChildAt(i);
+                        if (child instanceof TextView) {
+                            ((TextView) child)
+                                    .setTextColor(COLOR_TEXT);
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * Dialog profil (v1.8.4): grid pratinjau 3 kolom. Ketuk =
+     * centang/batal dengan nomor urut pilihan, tekan lama =
+     * pratinjau besar. Thumbnail dimuat malas hanya untuk baris
+     * yang terlihat + 1 baris di bawahnya, di-cache per dialog.
+     */
+    private void showProfileDialog(final ProfileScraper.Profile profile) {
+        if (isFinishing() || isDestroyed()) return;
+        final List<Integer> pickedOrder = new ArrayList<>();
+        final Map<Integer, Bitmap> thumbCacheDialog = new HashMap<>();
+        final java.util.Set<Integer> thumbLoading =
+                new java.util.HashSet<>();
+        // Percobaan muat thumbnail per sel (v1.8.5): gagal tidak
+        // permanen, boleh dicoba lagi saat sel kembali terlihat,
+        // dibatasi 3 putaran per dialog supaya tidak loop.
+        final Map<Integer, Integer> thumbAttempts = new HashMap<>();
+        final Map<Integer, Long> thumbLastTry = new HashMap<>();
+        // Fallback foto asli (unduhan file penuh) maks sekali per
+        // sel per dialog, supaya retry tidak mengulang biaya
+        // kuota yang sama berkali-kali.
+        final java.util.Set<Integer> thumbFallbackTried =
+                new java.util.HashSet<>();
+        final java.util.concurrent.ExecutorService thumbPool =
+                java.util.concurrent.Executors.newFixedThreadPool(3);
+        final android.app.AlertDialog[] dialogRef =
+                new android.app.AlertDialog[1];
+
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        // Ukuran sel awal hanya tebakan dari lebar layar; setelah
+        // dialog ter-layout, ukuran sebenarnya dihitung dari lebar
+        // ScrollView (dialog bisa lebih sempit dari 90% layar,
+        // mis. landscape) dan disesuaikan lagi saat rotasi.
+        final int[] cellSize = {Math.max(dp(72),
+                Math.min(dp(150),
+                        ((int) (screenW * 0.90f) - dp(32)) / 3
+                                - dp(6)))};
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(8), dp(16), dp(4));
+
+        StringBuilder sub = new StringBuilder();
+        sub.append(profile.items.size()).append(" postingan");
+        if (profile.service != null && !profile.service.isEmpty()) {
+            sub.append(" \u2022 via ").append(profile.service);
+        }
+        sub.append("\nKetuk buat centang, tekan lama buat pratinjau.");
+        content.addView(text(sub.toString(), 13, COLOR_MUTED),
+                matchWrap());
+
+        final List<ImageView> cellImages = new ArrayList<>();
+        final List<TextView> cellNumbers = new ArrayList<>();
+        final List<View> cellOverlays = new ArrayList<>();
+        final Runnable refreshSelection = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < cellOverlays.size(); i++) {
+                    int order = pickedOrder.indexOf(i);
+                    cellOverlays.get(i).setVisibility(
+                            order >= 0 ? View.VISIBLE : View.GONE);
+                    TextView number = cellNumbers.get(i);
+                    number.setVisibility(
+                            order >= 0 ? View.VISIBLE : View.GONE);
+                    if (order >= 0) {
+                        number.setText("\u2713 " + (order + 1));
+                    }
+                }
+            }
+        };
+
+        final GridLayout grid = new GridLayout(this);
+        grid.setColumnCount(3);
+        final List<FrameLayout> cells = new ArrayList<>();
+        for (int i = 0; i < profile.items.size(); i++) {
+            final int index = i;
+            final ProfileScraper.Item item = profile.items.get(i);
+            boolean video = item.kind == Models.Kind.VIDEO;
+
+            FrameLayout cell = new FrameLayout(this);
+            GradientDrawable cellBg = new GradientDrawable();
+            cellBg.setCornerRadius(dp(10));
+            cellBg.setColor(COLOR_PRESSED);
+            cell.setBackground(cellBg);
+            cell.setContentDescription(
+                    (video ? "Video " : "Foto ") + (i + 1));
+
+            ImageView image = new ImageView(this);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            cell.addView(image, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            cellImages.add(image);
+
+            TextView badge = text(video ? "Video" : "Foto", 11,
+                    Color.WHITE);
+            badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+            GradientDrawable badgeBg = new GradientDrawable();
+            badgeBg.setCornerRadius(dp(8));
+            badgeBg.setColor(Color.parseColor("#B3000000"));
+            badge.setBackground(badgeBg);
+            FrameLayout.LayoutParams badgeParams =
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+            badgeParams.gravity = Gravity.BOTTOM | Gravity.START;
+            badgeParams.leftMargin = dp(6);
+            badgeParams.bottomMargin = dp(6);
+            cell.addView(badge, badgeParams);
+
+            FrameLayout overlay = new FrameLayout(this);
+            GradientDrawable overlayBg = new GradientDrawable();
+            overlayBg.setCornerRadius(dp(10));
+            overlayBg.setColor(Color.parseColor("#336D5DF6"));
+            overlayBg.setStroke(dp(3), COLOR_ACCENT);
+            overlay.setBackground(overlayBg);
+            overlay.setVisibility(View.GONE);
+            cell.addView(overlay, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            cellOverlays.add(overlay);
+
+            TextView number = text("", 13, Color.WHITE);
+            number.setTypeface(Typeface.DEFAULT_BOLD);
+            number.setGravity(Gravity.CENTER);
+            number.setPadding(dp(7), 0, dp(7), 0);
+            GradientDrawable numberBg = new GradientDrawable();
+            numberBg.setCornerRadius(dp(13));
+            numberBg.setColor(COLOR_ACCENT);
+            number.setBackground(numberBg);
+            number.setVisibility(View.GONE);
+            FrameLayout.LayoutParams numberParams =
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            dp(26));
+            numberParams.gravity = Gravity.TOP | Gravity.END;
+            numberParams.topMargin = dp(6);
+            numberParams.rightMargin = dp(6);
+            cell.addView(number, numberParams);
+            cellNumbers.add(number);
+
+            cell.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (pickedOrder.contains(index)) {
+                        pickedOrder.remove(Integer.valueOf(index));
+                    } else {
+                        pickedOrder.add(index);
+                    }
+                    refreshSelection.run();
+                }
+            });
+            cell.setOnLongClickListener(
+                    new View.OnLongClickListener() {
+                        @Override
+                        public boolean onLongClick(View v) {
+                            showProfileItemPreview(profile, item,
+                                    thumbCacheDialog.get(index));
+                            return true;
+                        }
+                    });
+
+            GridLayout.LayoutParams params =
+                    new GridLayout.LayoutParams();
+            params.width = cellSize[0];
+            params.height = cellSize[0];
+            params.setMargins(dp(3), dp(3), dp(3), dp(3));
+            grid.addView(cell, params);
+            cells.add(cell);
+        }
+
+        final ScrollView scroll = new ScrollView(this);
+        FrameLayout.LayoutParams gridParams =
+                new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+        gridParams.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
+        scroll.addView(grid, gridParams);
+        final LinearLayout.LayoutParams scrollParams = matchWrap();
+        final int rows = (profile.items.size() + 2) / 3;
+        scrollParams.height = Math.min(
+                (int) (getResources().getDisplayMetrics()
+                        .heightPixels * 0.55f),
+                rows * (cellSize[0] + dp(6)));
+        scrollParams.topMargin = dp(10);
+        content.addView(scroll, scrollParams);
+
+        final Runnable[] loadVisibleRef = new Runnable[1];
+        final Runnable loadVisible = new Runnable() {
+            @Override public void run() {
+                // Retry terjadwal jangan jalan setelah dialog
+                // ditutup (buang kuota untuk sel tak terlihat).
+                if (dialogRef[0] == null
+                        || !dialogRef[0].isShowing()) {
+                    return;
+                }
+                // Hanya baris yang terlihat + 1 baris di bawahnya.
+                int rowH = cellSize[0] + dp(6);
+                int viewH = scroll.getHeight();
+                if (viewH <= 0) viewH = rowH * 3;
+                int firstRow = Math.max(0,
+                        scroll.getScrollY() / rowH);
+                int lastRow = (scroll.getScrollY() + viewH - 1)
+                        / rowH + 1;
+                int from = firstRow * 3;
+                int to = Math.min(profile.items.size() - 1,
+                        (lastRow + 1) * 3 - 1);
+                for (int i = from; i <= to; i++) {
+                    loadProfileThumb(profile, i, cellImages.get(i),
+                            thumbCacheDialog, thumbLoading, thumbAttempts,
+                            thumbLastTry, thumbFallbackTried,
+                            thumbPool, dialogRef, cellSize[0],
+                            loadVisibleRef[0]);
+                }
+            }
+        };
+        loadVisibleRef[0] = loadVisible;
+
+        // Sesuaikan ukuran sel dengan lebar dialog sebenarnya
+        // (bukan tebakan 90% layar) dan tinggi scroll dengan
+        // orientasi sekarang; dipanggil setelah layout pertama
+        // dan tiap lebar ScrollView berubah (rotasi). Batas atas
+        // 150dp supaya sel tidak raksasa di landscape/tablet;
+        // grid yang lebih sempit dari dialog ditengahkan.
+        final int[] lastScrollW = {0};
+        final Runnable resizeGrid = new Runnable() {
+            @Override public void run() {
+                int scrollW = scroll.getWidth();
+                if (scrollW <= 0 || scrollW == lastScrollW[0]) {
+                    return;
+                }
+                lastScrollW[0] = scrollW;
+                int desired = (scrollW - dp(18)) / 3;
+                int size = Math.max(dp(72),
+                        Math.min(dp(150), desired));
+                if (size != cellSize[0]) {
+                    cellSize[0] = size;
+                    for (FrameLayout cell : cells) {
+                        GridLayout.LayoutParams p =
+                                (GridLayout.LayoutParams)
+                                        cell.getLayoutParams();
+                        p.width = size;
+                        p.height = size;
+                        cell.setLayoutParams(p);
+                    }
+                }
+                int height = Math.min(
+                        (int) (getResources().getDisplayMetrics()
+                                .heightPixels * 0.55f),
+                        rows * (cellSize[0] + dp(6)));
+                if (scrollParams.height != height) {
+                    scrollParams.height = height;
+                    scroll.setLayoutParams(scrollParams);
+                }
+                scroll.post(loadVisible);
+            }
+        };
+        scroll.addOnLayoutChangeListener(
+                new View.OnLayoutChangeListener() {
+                    @Override
+                    public void onLayoutChange(View v, int left,
+                            int top, int right, int bottom,
+                            int oldLeft, int oldTop, int oldRight,
+                            int oldBottom) {
+                        if (right - left != oldRight - oldLeft) {
+                            resizeGrid.run();
+                        }
+                    }
+                });
+        scroll.setOnScrollChangeListener(
+                new View.OnScrollChangeListener() {
+                    @Override
+                    public void onScrollChange(View v, int scrollX,
+                            int scrollY, int oldScrollX,
+                            int oldScrollY) {
+                        loadVisible.run();
+                    }
+                });
+
+        final android.app.AlertDialog profileDialog =
+                new android.app.AlertDialog.Builder(this)
+                .setTitle(profile.platform + " @" + profile.username)
+                .setView(content)
+                .setPositiveButton("Unduh terpilih", null)
+                .setNeutralButton("Unduh semua", null)
+                .setNegativeButton("Batal", null)
+                .create();
+        dialogRef[0] = profileDialog;
+        profileDialog.setOnDismissListener(
+                new android.content.DialogInterface
+                        .OnDismissListener() {
+                    @Override
+                    public void onDismiss(
+                            android.content.DialogInterface d) {
+                        thumbPool.shutdownNow();
+                    }
+                });
+        profileDialog.show();
+        styleAppDialog(profileDialog);
         animateDialog(profileDialog);
+        // Tombol di-override supaya toast "belum dicentang" tidak
+        // ikut menutup dialog.
+        profileDialog.getButton(
+                android.content.DialogInterface.BUTTON_POSITIVE)
+                .setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (pickedOrder.isEmpty()) {
+                            toast("Centang dulu postingan yang "
+                                    + "mau diunduh.");
+                            return;
+                        }
+                        List<ProfileScraper.Item> picked =
+                                new ArrayList<>();
+                        for (int index : pickedOrder) {
+                            picked.add(profile.items.get(index));
+                        }
+                        profileDialog.dismiss();
+                        downloadProfileItems(profile, picked);
+                    }
+                });
+        profileDialog.getButton(
+                android.content.DialogInterface.BUTTON_NEUTRAL)
+                .setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        profileDialog.dismiss();
+                        downloadProfileItems(profile, profile.items);
+                    }
+                });
+        // Ukur lebar dialog sebenarnya dulu, baru muat thumbnail
+        // yang terlihat; loadVisible kedua sebagai pengaman bila
+        // lebar tidak berubah (idempoten lewat cache/loading).
+        scroll.post(resizeGrid);
+        scroll.post(loadVisible);
+    }
+
+    /**
+     * Muat satu thumbnail grid di thread latar (v1.8.5); hasil
+     * diposting ke UI thread dan hanya ditampilkan bila dialog
+     * masih tampil. Urutan coba: thumbnail + referer layanan,
+     * thumbnail tanpa referer, lalu khusus foto direct URL media
+     * aslinya di-decode sampled (kuota sebesar foto asli, hanya
+     * sel terlihat karena lazy). Video tidak pernah diunduh
+     * sebagai thumbnail. Gagal tidak permanen: sel boleh dicoba
+     * lagi saat kembali terlihat, maks 3 putaran per dialog.
+     * Kegagalan dicatat teredaksi (host/status/content-type,
+     * tanpa query/token) ke log profil.
+     */
+    private void loadProfileThumb(final ProfileScraper.Profile profile,
+            final int index, final ImageView image,
+            final Map<Integer, Bitmap> cache,
+            final java.util.Set<Integer> loading,
+            final Map<Integer, Integer> attempts,
+            final Map<Integer, Long> lastTry,
+            final java.util.Set<Integer> fallbackTried,
+            java.util.concurrent.ExecutorService pool,
+            final android.app.AlertDialog[] dialogRef,
+            final int targetPx,
+            final Runnable retryVisible) {
+        if (cache.containsKey(index) || loading.contains(index)) {
+            return;
+        }
+        Integer tried = attempts.get(index);
+        if (tried != null && tried >= 3) return;
+        // Jeda antar putaran supaya 3 percobaan tidak habis
+        // dalam satu gerakan scroll yang sama.
+        Long last = lastTry.get(index);
+        long now = System.currentTimeMillis();
+        if (last != null && now - last < 3000) return;
+        lastTry.put(index, now);
+        final int attemptNo = tried == null ? 1 : tried + 1;
+        attempts.put(index, attemptNo);
+        final ProfileScraper.Item item = profile.items.get(index);
+        // Fallback foto asli hanya sekali per sel per dialog:
+        // putaran retry berikutnya hanya thumbnail kecil.
+        final boolean allowFallback = fallbackTried.add(index);
+        loading.add(index);
+        try {
+            pool.execute(new Runnable() {
+                @Override public void run() {
+                    Bitmap bitmap = null;
+                    final List<String> diag = new ArrayList<>();
+                    // Kandidat: {url, referer, label, batasByte}
+                    // Thumbnail maks 4 MB, foto asli maks 16 MB;
+                    // keduanya wajib image/* dan dicek sebelum
+                    // body dibaca (Http.getBytesInfo).
+                    List<String[]> candidates = new ArrayList<>();
+                    if (item.thumbnail != null
+                            && !item.thumbnail.isEmpty()) {
+                        candidates.add(new String[]{item.thumbnail,
+                                item.referer, "thumbnail",
+                                String.valueOf(4L * 1024 * 1024)});
+                        if (item.referer != null
+                                && !item.referer.isEmpty()) {
+                            candidates.add(new String[]{
+                                    item.thumbnail, null,
+                                    "thumbnail tanpa referer",
+                                    String.valueOf(4L * 1024 * 1024)});
+                        }
+                    }
+                    if (allowFallback && item.direct
+                            && item.kind == Models.Kind.IMAGE
+                            && item.url != null
+                            && !item.url.equals(item.thumbnail)) {
+                        candidates.add(new String[]{item.url,
+                                item.referer, "foto asli",
+                                String.valueOf(16L * 1024 * 1024)});
+                    }
+                    final boolean noCandidate = candidates.isEmpty();
+                    if (noCandidate && attemptNo == 1) {
+                        diag.add("Thumbnail item " + (index + 1)
+                                + ": URL thumbnail kosong, tanpa "
+                                + "fallback");
+                    }
+                    for (String[] candidate : candidates) {
+                        try {
+                            Http.BytesResult result = new Http()
+                                    .getBytesInfo(candidate[0],
+                                            candidate[1],
+                                            Long.parseLong(candidate[3]),
+                                            true);
+                            bitmap = decodeSampled(result.bytes,
+                                    targetPx);
+                            if (bitmap != null) break;
+                            diag.add("Thumbnail item " + (index + 1)
+                                    + " " + candidate[2] + " dari "
+                                    + thumbHost(candidate[0])
+                                    + ": HTTP " + result.status
+                                    + ", tipe " + result.contentType
+                                    + ", " + result.bytes.length
+                                    + " byte, decode gagal");
+                        } catch (OutOfMemoryError e) {
+                            // Jangan lanjut ke kandidat lebih besar;
+                            // sel harus lepas dari status loading.
+                            diag.add("Thumbnail item " + (index + 1)
+                                    + " " + candidate[2] + " dari "
+                                    + thumbHost(candidate[0])
+                                    + ": kehabisan memori");
+                            break;
+                        } catch (Exception e) {
+                            String msg = e.getMessage() == null
+                                    ? e.getClass().getSimpleName()
+                                    : e.getMessage().replaceAll(
+                                            "https?://\\S+", "<url>");
+                            if (msg.length() > 120) {
+                                msg = msg.substring(0, 120);
+                            }
+                            diag.add("Thumbnail item " + (index + 1)
+                                    + " " + candidate[2] + " dari "
+                                    + thumbHost(candidate[0])
+                                    + ": " + msg);
+                        }
+                    }
+                    final Bitmap result = bitmap;
+                    image.post(new Runnable() {
+                        @Override public void run() {
+                            loading.remove(index);
+                            boolean showing = dialogRef[0] != null
+                                    && dialogRef[0].isShowing();
+                            if (!diag.isEmpty()
+                                    && profile.log.size() < 40) {
+                                profile.log.addAll(diag);
+                                // Jangan timpa log unduhan setelah
+                                // dialog ditutup.
+                                if (showing) {
+                                    StringBuilder sb =
+                                            new StringBuilder();
+                                    for (String line : profile.log) {
+                                        sb.append(line).append('\n');
+                                    }
+                                    manager.lastLog = sb.toString();
+                                }
+                            }
+                            if (result == null) {
+                                if (noCandidate) {
+                                    // Tidak ada yang bisa dicoba
+                                    // lagi; jangan retry kosong.
+                                    attempts.put(index, 3);
+                                } else if (showing
+                                        && retryVisible != null
+                                        && attemptNo < 3) {
+                                    // Pulih sendiri tanpa scroll
+                                    // pergi-balik.
+                                    image.postDelayed(retryVisible,
+                                            3100);
+                                }
+                                return;
+                            }
+                            cache.put(index, result);
+                            if (showing) {
+                                image.setImageBitmap(result);
+                            }
+                        }
+                    });
+                }
+            });
+        } catch (Exception e) {
+            loading.remove(index);
+        }
+    }
+
+    /** Host saja untuk log thumbnail teredaksi (tanpa query). */
+    private static String thumbHost(String url) {
+        try {
+            return new java.net.URL(url).getHost();
+        } catch (Exception e) {
+            return "(host tidak valid)";
+        }
+    }
+
+    /** Dekode bitmap dengan sampling supaya tidak boros memori. */
+    private static Bitmap decodeSampled(byte[] bytes, int targetPx) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        int sample = 1;
+        while (bounds.outWidth / (sample * 2) >= targetPx
+                && bounds.outHeight / (sample * 2) >= targetPx) {
+            sample *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        return BitmapFactory.decodeByteArray(
+                bytes, 0, bytes.length, options);
+    }
+
+    /**
+     * Pratinjau besar item profil (tekan lama, v1.8.4). Foto:
+     * gambar besar dari URL media langsung bila ada. Video:
+     * thumbnail besar + badge, tidak diputar streaming di sini.
+     */
+    private void showProfileItemPreview(
+            final ProfileScraper.Profile profile,
+            final ProfileScraper.Item item, Bitmap cached) {
+        final boolean video = item.kind == Models.Kind.VIDEO;
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(8), dp(16), dp(4));
+
+        final ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setAdjustViewBounds(true);
+        image.setMinimumHeight(dp(240));
+        GradientDrawable placeholder = new GradientDrawable();
+        placeholder.setCornerRadius(dp(12));
+        placeholder.setColor(COLOR_PRESSED);
+        image.setBackground(placeholder);
+        if (cached != null) image.setImageBitmap(cached);
+        content.addView(image, matchWrap());
+
+        TextView note = text(video
+                ? "Video \u2022 pratinjau thumbnail saja, video tidak "
+                        + "diputar di sini."
+                : "Foto", 13, COLOR_MUTED);
+        LinearLayout.LayoutParams noteParams = matchWrap();
+        noteParams.topMargin = dp(10);
+        content.addView(note, noteParams);
+
+        final android.app.AlertDialog dialog =
+                new android.app.AlertDialog.Builder(this)
+                .setTitle((video ? "Video" : "Foto")
+                        + " @" + profile.username)
+                .setView(content)
+                .setPositiveButton("Tutup", null)
+                .show();
+        styleAppDialog(dialog);
+        animateDialog(dialog);
+
+        final String url = (!video && item.direct
+                && item.url != null && item.url.startsWith("http"))
+                ? item.url : item.thumbnail;
+        if (url == null || url.isEmpty()) return;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                Bitmap bitmap = null;
+                try {
+                    byte[] bytes = new Http().getBytes(
+                            url, item.referer);
+                    bitmap = decodeSampled(bytes, dp(360));
+                } catch (Exception ignored) {
+                }
+                final Bitmap result = bitmap;
+                if (result == null) return;
+                image.post(new Runnable() {
+                    @Override public void run() {
+                        if (dialog.isShowing()) {
+                            image.setImageBitmap(result);
+                        }
+                    }
+                });
+            }
+        }).start();
     }
 
     private void downloadProfileItems(ProfileScraper.Profile profile,
@@ -1836,6 +2488,11 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     // ------------------------------------------------------------ refresh UI
 
     private void refresh() {
+        if (noHistoryBanner != null) {
+            noHistoryBanner.setVisibility(
+                    PrivacyMode.isNoHistoryEnabled(this)
+                            ? View.VISIBLE : View.GONE);
+        }
         boolean busy = manager.isBusy();
         analyzeButton.setEnabled(!busy);
         // Umpan balik jelas tombol Analisis: teks berubah + spinner
@@ -2012,6 +2669,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private void showOptionThumbnail(final Models.ScrapeResult result,
                                      int index) {
         if (result == null || index < 0 || index >= result.options.size()) {
+            thumbnailView.setAlpha(1f);
             if (manager.thumbnailBitmap != null) {
                 thumbnailView.setImageBitmap(manager.thumbnailBitmap);
                 thumbnailView.setVisibility(View.VISIBLE);
@@ -2020,8 +2678,10 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             }
             return;
         }
-        final String thumbUrl = result.options.get(index).thumbnailUrl;
+        final String thumbUrl = result.options.get(index)
+                .previewImageUrl(result.thumbnail);
         if (thumbUrl == null || thumbUrl.isEmpty()) {
+            thumbnailView.setAlpha(1f);
             if (manager.thumbnailBitmap != null) {
                 thumbnailView.setImageBitmap(manager.thumbnailBitmap);
                 thumbnailView.setVisibility(View.VISIBLE);
@@ -2032,23 +2692,45 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         }
         Bitmap cached = thumbCache.get(thumbUrl);
         if (cached != null) {
+            thumbnailView.setAlpha(1f);
             thumbnailView.setImageBitmap(cached);
             thumbnailView.setVisibility(View.VISIBLE);
             return;
         }
+        // Loading jelas (v1.8.6): gambar lama diredupkan sampai
+        // gambar pilihan baru tiba, bukan diam seolah tidak berubah.
+        // Dedup in-flight + cache gagal: toggle cepat tidak
+        // mengunduh URL sama berkali-kali (hemat kuota).
+        if (thumbFailed.contains(thumbUrl)) {
+            thumbnailView.setAlpha(1f);
+            return;
+        }
+        if (thumbnailView.getVisibility() == View.VISIBLE) {
+            thumbnailView.setAlpha(0.35f);
+        }
+        if (!thumbLoading.add(thumbUrl)) return;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    byte[] bytes = new Http().getBytes(thumbUrl, null);
-                    BitmapFactory.Options options = new BitmapFactory.Options();
-                    options.inSampleSize = 2;
-                    final Bitmap bitmap = BitmapFactory.decodeByteArray(
-                            bytes, 0, bytes.length, options);
-                    if (bitmap == null) return;
+                    byte[] bytes = new Http().getBytesInfo(thumbUrl,
+                            result.options.get(index).referer,
+                            4L * 1024 * 1024, true).bytes;
+                    final Bitmap bitmap = decodeSampled(bytes, dp(360));
+                    if (bitmap == null) {
+                        thumbFailed.add(thumbUrl);
+                        thumbnailView.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                thumbnailView.setAlpha(1f);
+                            }
+                        });
+                        return;
+                    }
                     thumbnailView.post(new Runnable() {
                         @Override
                         public void run() {
+                            if (thumbCache.size() > 12) thumbCache.clear();
                             thumbCache.put(thumbUrl, bitmap);
                             // Hanya tampilkan kalau pilihan belum pindah.
                             int checkedId = optionGroup.getCheckedRadioButtonId();
@@ -2057,14 +2739,24 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                             Models.ScrapeResult now = manager.result;
                             if (now == result && current >= 0
                                     && current < now.options.size()
-                                    && thumbUrl.equals(
-                                            now.options.get(current).thumbnailUrl)) {
+                                    && thumbUrl.equals(now.options.get(current)
+                                            .previewImageUrl(now.thumbnail))) {
+                                thumbnailView.setAlpha(1f);
                                 thumbnailView.setImageBitmap(bitmap);
                                 thumbnailView.setVisibility(View.VISIBLE);
                             }
                         }
                     });
-                } catch (Exception ignored) {
+                } catch (Exception | OutOfMemoryError ignored) {
+                    thumbFailed.add(thumbUrl);
+                    thumbnailView.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            thumbnailView.setAlpha(1f);
+                        }
+                    });
+                } finally {
+                    thumbLoading.remove(thumbUrl);
                 }
             }
         }).start();
@@ -2568,6 +3260,22 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 14, COLOR_MUTED);
         subtitle.setPadding(0, dp(4), 0, dp(18));
         root.addView(subtitle);
+
+        // Indikator mode tanpa riwayat (v1.8.3): selalu kelihatan di
+        // Beranda selama mode aktif, supaya tidak lupa sedang nyala.
+        noHistoryBanner = text(
+                "Mode tanpa riwayat aktif \u2014 unduhan & link baru "
+                        + "tidak dicatat ke riwayat/statistik.",
+                13, COLOR_ACCENT);
+        noHistoryBanner.setTypeface(Typeface.DEFAULT_BOLD);
+        noHistoryBanner.setPadding(dp(12), dp(10), dp(12), dp(10));
+        noHistoryBanner.setBackground(cardBackground());
+        LinearLayout.LayoutParams noHistoryParams = matchWrap();
+        noHistoryParams.bottomMargin = dp(14);
+        noHistoryBanner.setVisibility(
+                PrivacyMode.isNoHistoryEnabled(this)
+                        ? View.VISIBLE : View.GONE);
+        root.addView(noHistoryBanner, noHistoryParams);
 
         TextView linkLabel = text("Tautan media", 13, COLOR_MUTED);
         linkLabel.setPadding(dp(4), 0, 0, dp(6));
@@ -3424,6 +4132,36 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     }
                 });
         downloads.addView(quotaSwitch, quotaParams);
+        final Switch noHistorySwitch = new Switch(this);
+        noHistorySwitch.setText("Mode tanpa riwayat: unduhan & link baru "
+                + "tidak masuk riwayat dan statistik");
+        noHistorySwitch.setTextColor(COLOR_TEXT);
+        noHistorySwitch.setTextSize(14);
+        noHistorySwitch.setChecked(PrivacyMode.isNoHistoryEnabled(this));
+        LinearLayout.LayoutParams noHistorySwitchParams = matchWrap();
+        noHistorySwitchParams.topMargin = dp(12);
+        noHistorySwitch.setOnCheckedChangeListener(
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton buttonView,
+                                                 boolean isChecked) {
+                        PrivacyMode.setNoHistoryEnabled(
+                                MainActivity.this, isChecked);
+                        refresh();
+                        toast(isChecked
+                                ? "Mode tanpa riwayat nyala."
+                                : "Mode tanpa riwayat mati.");
+                    }
+                });
+        downloads.addView(noHistorySwitch, noHistorySwitchParams);
+        TextView noHistoryHint = text(
+                "Riwayat lama tidak dihapus dan file hasil unduhan "
+                        + "tetap tersimpan seperti biasa. Unduhan yang "
+                        + "sedang jalan mengikuti keadaan saklar saat "
+                        + "unduhan itu dimulai.",
+                13, COLOR_MUTED);
+        noHistoryHint.setPadding(0, dp(6), 0, 0);
+        downloads.addView(noHistoryHint);
         updateStatsTexts();
 
         LinearLayout about = settingsCard(root, R.drawable.ic_info, "Tentang & Bantuan",

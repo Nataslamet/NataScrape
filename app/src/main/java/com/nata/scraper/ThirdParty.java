@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
  * TikMate, LoveTik, SnapTik, SnapInsta/SaveIG,
  * cobaltapi.cjs.nz, vx/ddinstagram.
  * Privasi: link + IP HP terkirim ke server layanan itu; saklar di
- * layar utama bisa mematikan; hasil dilabeli layanan yang dipakai.
+ * Pengaturan bisa mematikan; hasil dilabeli layanan yang dipakai.
  */
 public final class ThirdParty {
 
@@ -483,10 +483,32 @@ public final class ThirdParty {
             throw new IllegalStateException(label + " status " + status
                     + ": " + snippet(data.isEmpty() ? resp.body : data));
         }
-        // Carousel: respons berisi satu <img> per foto (terbukti VM
-        // 18 Des 2026: post 6 foto = 6 img unik berurutan, sejajar
-        // dengan 6 tautan Download Image). Pasangkan per indeks supaya
-        // thumbnail berganti mengikuti foto yang dipilih.
+        parseFastDlData(data, label, home, result);
+        if (result.options.isEmpty()) {
+            throw new IllegalStateException(label
+                    + ": respons ok tapi tanpa tautan media: "
+                    + snippet(data));
+        }
+        result.note = "Hasil via server pihak ketiga (" + label + " "
+                + host + ") \u2014 link dikirim ke server mereka.";
+        enrichImageOptions(result);
+        return result;
+    }
+
+    /**
+     * Parse HTML hasil FastDL/InDown jadi opsi (dipisah supaya bisa
+     * dites fixture tanpa jaringan, v1.8.6).
+     * Carousel: satu <img> per foto sejajar tautan Download Image
+     * (terbukti VM 18 Des 2026). Story campuran (video Nata
+     * 25 Des 2026): urutannya Foto, Thumbnail, Video, Thumbnail,
+     * Video... — Thumbnail adalah cover video SESUDAHNYA.
+     * Perbaikan v1.8.6: opsi Thumbnail memakai gambarnya sendiri
+     * sebagai thumbnailUrl (dulu dikecualikan, preview kartu jatuh
+     * ke foto pertama), video memakai cover Thumbnail sebelumnya,
+     * dan penomoran Foto tidak lagi ikut menghitung Thumbnail.
+     */
+    public static void parseFastDlData(String data, String label, String home,
+                                Models.ScrapeResult result) {
         List<String> thumbs = new ArrayList<>();
         Matcher thumb = Pattern.compile(
                 "<img[^>]+src=\"([^\"]+)\"").matcher(data);
@@ -497,6 +519,13 @@ public final class ThirdParty {
                 "<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>",
                 Pattern.DOTALL).matcher(data);
         int videoNo = 0, imageNo = 0;
+        String lastThumbnail = "";
+        // Pairing <img> ke Foto hanya aman di carousel murni;
+        // campuran video/thumbnail bisa menggeser pasangan
+        // (temuan reviewer v1.8.6) — foto jatuh ke URL-nya sendiri.
+        String lower = data.toLowerCase(Locale.US);
+        boolean mixed = lower.contains("download video")
+                || lower.contains("download thumbnail");
         while (links.find()) {
             String href = unescapeHtml(links.group(1));
             String text = links.group(2).replaceAll("<[^>]+>", " ")
@@ -505,34 +534,34 @@ public final class ThirdParty {
             if (!href.startsWith("http") || !seen.add(href)) continue;
             if (text.contains("video")) {
                 videoNo++;
-                result.options.add(new Models.MediaOption(
+                Models.MediaOption option = new Models.MediaOption(
                         "Video MP4" + (videoNo > 1 ? " " + videoNo : "")
                                 + " (dari " + label + ")",
-                        href, Models.Kind.VIDEO, "mp4", false, home));
-            } else if (text.contains("image") || text.contains("photo")
-                    || text.contains("thumbnail")) {
+                        href, Models.Kind.VIDEO, "mp4", false, home);
+                if (!lastThumbnail.isEmpty()) {
+                    option.thumbnailUrl = lastThumbnail;
+                    lastThumbnail = "";
+                }
+                result.options.add(option);
+            } else if (text.contains("thumbnail")) {
+                Models.MediaOption option = new Models.MediaOption(
+                        "Thumbnail (dari " + label + ")",
+                        href, Models.Kind.IMAGE, "jpg", false, home);
+                option.thumbnailUrl = href;
+                lastThumbnail = href;
+                result.options.add(option);
+            } else if (text.contains("image") || text.contains("photo")) {
                 imageNo++;
                 Models.MediaOption option = new Models.MediaOption(
-                        (text.contains("thumbnail") ? "Thumbnail"
-                                : "Foto " + imageNo)
-                                + " (dari " + label + ")",
+                        "Foto " + imageNo + " (dari " + label + ")",
                         href, Models.Kind.IMAGE, "jpg", false, home);
-                if (!text.contains("thumbnail")
-                        && imageNo - 1 < thumbs.size()) {
+                if (!mixed && imageNo - 1 < thumbs.size()) {
                     option.thumbnailUrl = thumbs.get(imageNo - 1);
                 }
+                lastThumbnail = "";
                 result.options.add(option);
             }
         }
-        if (result.options.isEmpty()) {
-            throw new IllegalStateException(label
-                    + ": respons ok tapi tanpa tautan media: "
-                    + snippet(data));
-        }
-        result.note = "Hasil via server pihak ketiga (" + label + " "
-                + host + ") \u2014 link dikirim ke server mereka.";
-        enrichImageOptions(result);
-        return result;
     }
 
     private static String formVar(String html, String name) {

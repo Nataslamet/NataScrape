@@ -21,9 +21,14 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!-- allowBackup=false (v1.8.3): riwayat unduhan/link, link
+         jadwal, dan link clipboard terakhir yang ditawari adalah
+         data sensitif dan tidak boleh ikut backup cloud/transfer
+         perangkat. Tidak ada akun; pengaturan cukup diatur ulang.
+         Data yang sudah ada di HP tidak terpengaruh saat update. -->
     <application
         android:name=".App"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="NataScrape"

@@ -3,7 +3,9 @@
 Downloader Android berbasis **scraping langsung di HP** — tempel/share link,
 aplikasi membaca halaman platform-nya, mencari alamat file media aslinya,
 lalu mengunduhnya ke galeri/pemutar musik. Tanpa iklan, tanpa login,
-tanpa tracking. Scraping langsung selalu dicoba dulu; kalau gagal ada
+tanpa tracking **oleh NataScrape** (cadangan pihak ketiga di bawah
+adalah pengecualian yang dijelaskan terbuka). Scraping langsung
+selalu dicoba dulu; kalau gagal ada
 **rantai cadangan via server pihak ketiga** kayak Mori (TikTok:
 TikWM → FreeAPI → Cobalt publik → SSSTik; Instagram: FastDL → InDown →
 Cobalt publik; Facebook: SaveReelsFast → Cobalt → SnapSave;
@@ -19,9 +21,12 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.8.2 (versionCode 28)
+- Package: `com.nata.scraper`, versi 1.8.6 (versionCode 32)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
-  tanpa native library, ukuran ±169 KB)
+  tanpa native library, ukuran 177.685 byte / ±174 KB)
+- **Download:** [GitHub Releases](https://github.com/Nataslamet/NataScrape/releases)
+  — SHA-256 + fingerprint sertifikat ada di catatan tiap rilis dan
+  [SECURITY.md](SECURITY.md); privasi di [PRIVACY.md](PRIVACY.md)
 - UI Bahasa Indonesia, tema Terang/Gelap/Ikuti sistem
 - Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
 
@@ -230,7 +235,7 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     (stagger), checkmark sukses digambar, shimmer saat analisis,
     dialog muncul membal. Semua native Android animation tanpa
     library, durasi pendek, hormati tema terang/gelap. Animasi
-    native tidak membuat APK jadi besar — ukuran tetap ±169 KB,
+    native tidak membuat APK jadi besar — ukuran tetap ±174 KB,
     tidak ada file penggelembung.
 27. **Riwayat lebih berguna (v1.8.0)** — cari judul/platform,
     filter Semua/Video/Foto/Audio/File, urutkan
@@ -271,10 +276,17 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     tampil "ukuran belum tercatat" bukan "0 B".
 31. **Salin log** — kalau scraper patah, tombol ini menyalin log
    (platform, URL tersensor, tahap gagal, status HTTP) untuk dilaporkan.
+32. **Mode tanpa riwayat (v1.8.3)** — saklar di Pengaturan →
+    Unduhan: saat aktif, unduhan baru tidak masuk Riwayat
+    Download/statistik dan link yang dianalisis tidak masuk
+    Riwayat Link; banner di Beranda menandai mode ini aktif.
+    Riwayat lama tidak dihapus, file hasil unduhan tetap
+    tersimpan seperti biasa, dan unduhan yang sedang jalan
+    mengikuti keadaan saklar saat unduhan itu dimulai.
 
 ## Cara pakai
 
-1. Install `NataScrape-v1.8.2.apk` (izinkan "install aplikasi tidak
+1. Install `NataScrape-v1.8.3.apk` dari [Releases](https://github.com/Nataslamet/NataScrape/releases) (izinkan "install aplikasi tidak
    dikenal" untuk aplikasi Files/browser yang dipakai membuka APK).
 2. Copy link video/foto/lagu, buka NataScrape lalu ketuk Analisis
    pada banner clipboard, atau Share → NataScrape, atau widget
@@ -309,16 +321,13 @@ menimpa versi lama tanpa uninstall.
 - **Login wall / wilayah**: sebagian konten Instagram/Facebook/X/
   SoundCloud tetap gagal tanpa akun (privat, story, batas umur,
   region lock, Go+).
-- **Tes HP fisik masih terbatas**: v1.0 dites di Galaxy A56 dan link
-  pendek TikTok (`vt.tiktok.com`) gagal karena TikTok memberi halaman
-  challenge kecil ke aplikasi. Log v1.0.1 menunjukkan UA mobile
-  sebenarnya dapat halaman penuh, tapi parser hanya membaca jalur
-  JSON desktop (`webapp.video-detail`) padahal halaman mobile memakai
-  jalur reflow (`webapp.reflow.video.detail`) — v1.0.2 membaca
-  keduanya dan mendahulukan strategi mobile, tapi baru terbukti
-  setelah link TikTok dicoba lagi di HP. Hasil gabungan segmen HLS
-  (terutama video Reddit `.ts`) juga perlu dites pemutarannya di
-  galeri.
+- **Status tes HP fisik**: v1.8.2 sudah dites di Galaxy A56
+  (22 Desember 2026), termasuk tombol tema Beranda dan transisi
+  tab hasil perbaikan v1.8.2. v1.8.3 (mode tanpa riwayat +
+  `allowBackup=false`) baru lulus build + tes JVM dari komputer
+  riset dan **menunggu tes di Galaxy A56** sebelum dirilis.
+  Hasil gabungan segmen HLS (terutama video Reddit `.ts`) tetap
+  layak dites pemutarannya di galeri tiap ada perubahan jalur HLS.
 - TikTok post foto/foto live: video gerak asli foto live tidak
   tersedia dari jalur yang ada (halaman web post foto memberi
   statusCode 10231 tanpa data item; TikWM/FreeAPI hanya memberi
@@ -342,14 +351,12 @@ menimpa versi lama tanpa uninstall.
   Spotify dan album Bandcamp diantrekan per track.
 - Jalur pihak ketiga bisa berubah/mati sewaktu-waktu dan tokennya
   kedaluwarsa; analisis lalu segera unduh.
-- **Update v1.6.3 terbukti buntu di HP, v1.7.1 belum terbukti**:
-  tanpa deklarasi `REQUEST_INSTALL_PACKAGES`, NataScrape tidak
-  ada di daftar "install aplikasi tidak dikenal" (screenshot
-  Galaxy A56, 19 Des 2026), jadi v1.7.1 menyalin APK update ke
-  folder Download untuk dibuka dari aplikasi Unduhan/File HP.
-  Jalur itu baru lulus build dari komputer riset; buktinya tes
-  update berikutnya di Galaxy A56. Foto IG yang ditempeli lagu
-  menjadi video **tidak masuk**.
+- **Jalur update**: tanpa deklarasi `REQUEST_INSTALL_PACKAGES`,
+  NataScrape tidak ada di daftar "install aplikasi tidak dikenal"
+  (terbukti di Galaxy A56, 19 Des 2026), jadi sejak v1.7.1 APK
+  update disalin ke folder Download untuk dibuka dari aplikasi
+  Unduhan/File HP. Foto IG yang ditempeli lagu menjadi video
+  **tidak masuk** (tidak diimplementasikan).
 - **v1.4.0 sudah terbukti di HP**: 14 platform barunya dites di
   Galaxy A56 pada 18 Desember 2026 dan semuanya berhasil (14/14),
   termasuk Sfile, TeraBox, dan Pixeldrain. Jalur pihak ketiga tetap
@@ -358,8 +365,13 @@ menimpa versi lama tanpa uninstall.
 
 ## Privasi
 
-Tidak ada server NataScrape, tidak ada analytics/tracking, tidak ada
-akun. Riwayat download disimpan lokal di aplikasi.
+Tidak ada server NataScrape, tidak ada analytics/tracking oleh
+NataScrape, tidak ada akun. Riwayat download/link, jadwal, dan
+pengaturan disimpan lokal di aplikasi dan sejak v1.8.3 tidak ikut
+backup cloud/transfer perangkat (`allowBackup="false"`). Mode
+tanpa riwayat (Pengaturan → Unduhan) menghentikan pencatatan
+riwayat/statistik untuk unduhan dan link baru. Detail lengkap:
+[PRIVACY.md](PRIVACY.md).
 
 Satu pengecualian, atas pilihan pemilik aplikasi (18 Desember 2026,
 setelah dijelaskan konsekuensinya): **rantai cadangan pihak ketiga**
@@ -408,3 +420,16 @@ browser sengaja tidak dipasang.
 
 Unduh hanya konten yang kamu punya hak untuk menyimpannya, dan patuhi
 ketentuan layanan tiap platform.
+
+## Metadata repo (dipasang manual saat rilis)
+
+Deskripsi repo GitHub saat ini masih kosong; teks yang disarankan:
+
+> Downloader Android ringan (±174 KB) berbasis scraping langsung:
+> 21 platform (TikTok, Instagram, X, Facebook, Spotify, dll),
+> tanpa iklan/login, cadangan pihak ketiga bisa dimatikan.
+
+Topics yang disarankan: `android`, `downloader`, `video-downloader`,
+`scraper`, `tiktok-downloader`, `instagram-downloader`, `java`,
+`open-source`, `gpl-3.0`. Screenshot Beranda/Riwayat/Pengaturan
+juga belum ada di repo dan layak ditambah saat rilis v1.8.3.

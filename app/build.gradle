@@ -10,8 +10,8 @@ android {
         applicationId 'com.nata.scraper'
         minSdk 26
         targetSdk 34
-        versionCode 28
-        versionName '1.8.2'
+        versionCode 32
+        versionName '1.8.6'
         // Murni Java tanpa native lib: APK universal, tidak dibatasi ABI.
     }
 

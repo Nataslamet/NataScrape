@@ -24,9 +24,11 @@ import java.util.regex.Pattern;
  * Prinsip: tanpa login, tanpa API key. Scraping langsung dari HP ke
  * platform-nya selalu dicoba dulu; kalau gagal dan saklar pihak
  * ketiga nyala, ada rantai fallback layanan pihak ketiga yang
- * terbukti dari VM (TikTok: TikWM -> FreeAPI -> Cobalt publik;
- * Instagram: Cobalt publik; Facebook: SaveReelsFast -> Cobalt;
- * X: FxTwitter -> Cobalt) — lihat ThirdParty.java, pilihan user
+ * terbukti dari VM (TikTok: TikWM -> FreeAPI -> Cobalt publik ->
+ * SSSTik; Instagram: FastDL -> InDown -> Cobalt publik; Facebook:
+ * SaveReelsFast -> Cobalt -> SnapSave; X: FxTwitter -> Cobalt ->
+ * TVD -> Tweeload -> SaveTWT; Reddit: RapidSave) — lihat
+ * ThirdParty.java, pilihan user
  * 18 Des 2026.
  *
  * Jalur yang terbukti dari VM riset: TikTok (JSON rehydration), X
@@ -103,6 +105,7 @@ public final class Scrapers {
                 bestVideo.url, Models.Kind.AUDIO, "m4a", bestVideo.hls,
                 bestVideo.referer, bestVideo.userAgent, bestVideo.cookie);
         audio.extractAudio = true;
+        audio.thumbnailUrl = bestVideo.thumbnailUrl;
         result.options.add(audio);
         result.addLog("Opsi audio saja ditambahkan (ekstrak trek audio "
                 + "dari video di HP, tanpa transcode)");

@@ -54,6 +54,23 @@ public final class Models {
         public final java.util.List<String> compositeImageUrls =
                 new java.util.ArrayList<>();
 
+        /**
+         * URL gambar untuk preview kartu opsi ini (v1.8.6):
+         * thumbnail khusus opsi dulu; opsi gambar (Foto/Thumbnail)
+         * memakai file-nya sendiri; selain itu thumbnail hasil.
+         * Dulu opsi Thumbnail FastDL tidak punya thumbnailUrl
+         * sehingga preview jatuh ke foto pertama hasil.
+         */
+        public String previewImageUrl(String resultThumbnail) {
+            if (thumbnailUrl != null && !thumbnailUrl.isEmpty()) {
+                return thumbnailUrl;
+            }
+            if (kind == Kind.IMAGE && url != null && !url.isEmpty()) {
+                return url;
+            }
+            return resultThumbnail == null ? "" : resultThumbnail;
+        }
+
         public boolean isComposite() {
             return !compositeImageUrl.isEmpty()
                     && !compositeAudioUrl.isEmpty();
