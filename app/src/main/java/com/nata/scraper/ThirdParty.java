@@ -426,7 +426,7 @@ public final class ThirdParty {
                     + "MP4-nya dibuat dari foto diam + audio di HP.";
         } else {
             addOption(result, seen, info.optString("videoUrl"),
-                    "Video MP4 (dari FreeAPI)", Models.Kind.VIDEO, "mp4",
+                    "Video MP4 (dari FreeAPI, watermark belum terverifikasi)", Models.Kind.VIDEO, "mp4",
                     "https://www.tiktok.com/");
         }
         addOption(result, seen, info.optString("musicUrl"),
@@ -603,7 +603,11 @@ public final class ThirdParty {
                     Models.MediaOption option = new Models.MediaOption(
                             (photo ? "Foto " : "Video MP4 ")
                                     + (picker.length() > 1 ? (i + 1) + " " : "")
-                                    + "(dari Cobalt publik)",
+                                    + "(dari Cobalt publik"
+                                    + (!photo && "TikTok".equals(result.platform)
+                                            ? ", watermark belum terverifikasi"
+                                            : "")
+                                    + ")",
                             item.optString("url"),
                             photo ? Models.Kind.IMAGE : Models.Kind.VIDEO,
                             photo ? "jpg" : "mp4", false, null);
@@ -621,7 +625,10 @@ public final class ThirdParty {
             }
             result.options.add(new Models.MediaOption(
                     (audio ? "Audio MP3" : "Video MP4")
-                            + " (dari Cobalt publik)",
+                            + " (dari Cobalt publik"
+                            + (!audio && "TikTok".equals(result.platform)
+                                    ? ", watermark belum terverifikasi" : "")
+                            + ")",
                     json.optString("url"),
                     audio ? Models.Kind.AUDIO : Models.Kind.VIDEO,
                     audio ? "mp3" : "mp4", false, null));

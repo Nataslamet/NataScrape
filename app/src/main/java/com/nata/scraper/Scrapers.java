@@ -522,6 +522,9 @@ public final class Scrapers {
             if (width == 0 && height == 0 && bitrate == 0) {
                 label.append(" \u2022 varian ").append(variantNo);
             }
+            // Jalur langsung belum terverifikasi visual soal
+            // watermark: jangan klaim tanpa watermark.
+            if (!photoPost) label.append(" \u2022 watermark belum terverifikasi");
             variantNo++;
             result.options.add(new Models.MediaOption(label.toString(), media,
                     Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/",
@@ -530,7 +533,7 @@ public final class Scrapers {
         if (!photoPost) {
             String playAddr = video.optString("playAddr");
             if (!playAddr.isEmpty() && seen.add(playAddr)) {
-                result.options.add(new Models.MediaOption("Video MP4 \u2022 standar (playAddr TikTok)", playAddr,
+                result.options.add(new Models.MediaOption("Video MP4 \u2022 standar (playAddr TikTok, watermark belum terverifikasi)", playAddr,
                         Models.Kind.VIDEO, "mp4", false, "https://www.tiktok.com/",
                             successUa, successCookie));
             }

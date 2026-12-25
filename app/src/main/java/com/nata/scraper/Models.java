@@ -11,6 +11,88 @@ public final class Models {
 
     public enum Kind { VIDEO, AUDIO, IMAGE, FILE }
 
+    // Kelompok pilihan khusus Instagram (v1.9.1): Foto (termasuk
+    // Thumbnail) dan Video dipisah section. Platform lain tidak
+    // dikelompokkan (tampilan lama dipertahankan, mis. TikTok).
+    public static final int GROUP_NONE = -1;
+    public static final int GROUP_PHOTO = 0;
+    public static final int GROUP_VIDEO = 1;
+    public static final int GROUP_OTHER = 2;
+
+    public static boolean isInstagram(String platform) {
+        return platform != null && platform.startsWith("Instagram");
+    }
+
+    /** Kelompok opsi IG; GROUP_NONE untuk platform selain IG. */
+    public static int instagramGroup(String platform, MediaOption option) {
+        if (!isInstagram(platform) || option == null) return GROUP_NONE;
+        if (option.kind == Kind.IMAGE) return GROUP_PHOTO;
+        if (option.kind == Kind.VIDEO || option.extractAudio) {
+            return GROUP_VIDEO;
+        }
+        return GROUP_OTHER;
+    }
+
+    /**
+     * Indeks opsi per kelompok IG, urutan asli dipertahankan di
+     * dalam kelompok. Array kosong untuk platform selain IG.
+     */
+    public static java.util.List<java.util.List<Integer>> instagramGroups(
+            String platform, java.util.List<MediaOption> options) {
+        java.util.List<java.util.List<Integer>> groups =
+                new java.util.ArrayList<>();
+        if (!isInstagram(platform) || options == null) return groups;
+        for (int g = 0; g < 3; g++) groups.add(new java.util.ArrayList<>());
+        for (int i = 0; i < options.size(); i++) {
+            int group = instagramGroup(platform, options.get(i));
+            if (group >= 0) groups.get(group).add(i);
+        }
+        return groups;
+    }
+
+    /** Sumber label opsi dari akhiran " (dari X)" (+ " • ukuran"). */
+    public static String optionSource(String label) {
+        if (label == null) return "";
+        int at = label.lastIndexOf(" (dari ");
+        if (at < 0) return "";
+        int close = label.indexOf(')', at);
+        if (close < 0) return "";
+        String tail = label.substring(close + 1);
+        if (!tail.isEmpty() && !tail.startsWith(" \u2022 ")) return "";
+        return label.substring(at + 7, close);
+    }
+
+    /**
+     * Sumber bersama semua opsi bersumber (mis. "FastDL"), kosong
+     * bila campur/tidak ada. Opsi audio ekstrak tanpa sumber
+     * diabaikan (dibuat di HP, bukan dari layanan itu).
+     */
+    public static String commonOptionSource(
+            java.util.List<MediaOption> options) {
+        String found = "";
+        if (options == null) return found;
+        for (MediaOption option : options) {
+            if (option == null) continue;
+            String source = optionSource(option.label);
+            if (source.isEmpty()) {
+                if (option.extractAudio) continue;
+                return "";
+            }
+            if (found.isEmpty()) found = source;
+            else if (!found.equals(source)) return "";
+        }
+        return found;
+    }
+
+    /** Buang akhiran " (dari X)"; ukuran " • …" dipertahankan. */
+    public static String stripOptionSource(String label) {
+        if (label == null) return "";
+        int at = label.lastIndexOf(" (dari ");
+        if (at <= 0 || optionSource(label).isEmpty()) return label;
+        int close = label.indexOf(')', at);
+        return label.substring(0, at) + label.substring(close + 1);
+    }
+
     public static final class MediaOption {
         public String label;
         public final String url;

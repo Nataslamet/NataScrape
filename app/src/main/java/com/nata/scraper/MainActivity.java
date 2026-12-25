@@ -102,6 +102,10 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private static int COLOR_PRESSED;
     private static int COLOR_DISABLED;
     private static int COLOR_RIPPLE;
+    // v1.9.0 Material You: aksen dinamis Android 12+ (system_accent)
+    // bila tersedia, fallback ungu lembut gaya contoh 1 Nata.
+    private static int COLOR_ON_ACCENT;
+    private static int COLOR_ACCENT2;
     private static final String PREFS = "natascrape-settings";
     private static final String KEY_THEME = "theme_mode"; // system|light|dark
     private static final String KEY_CLIP_OFFERED = "clipboard_offered";
@@ -150,7 +154,13 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private ImageView thumbnailView;
     private TextView infoTitle;
     private TextView infoMeta;
-    private RadioGroup optionGroup;
+    // v1.9.0: pilihan kualitas jadi chip-chip kecil (bukan radio
+    // list panjang). Indeks terpilih dipegang di sini; preview
+    // kartu mengikuti chip seperti v1.8.6.
+    private LinearLayout optionContainer;
+    private TextView optionSourceView;
+    private final List<Button> optionChips = new ArrayList<>();
+    private int selectedOptionIndex = 0;
     private LinearLayout progressSection;
     private ProgressBar progressBar;
     private TextView progressText;
@@ -528,32 +538,38 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         }
         effectiveDark = dark;
         if (dark) {
-            COLOR_BG = Color.parseColor("#0F1115");
-            COLOR_CARD = Color.parseColor("#1A1E26");
-            COLOR_CARD_STROKE = Color.parseColor("#2A303C");
-            COLOR_TEXT = Color.parseColor("#F2F4F8");
-            COLOR_MUTED = Color.parseColor("#9AA3B2");
-            COLOR_ACCENT = Color.parseColor("#8B7CFF");
-            COLOR_ACCENT_DARK = Color.parseColor("#1D1838");
+            // Ungu gelap lembut gaya contoh 1 (mockup pilihan Nata).
+            COLOR_BG = Color.parseColor("#131022");
+            COLOR_CARD = Color.parseColor("#1E1A33");
+            COLOR_CARD_STROKE = Color.parseColor("#332C52");
+            COLOR_TEXT = Color.parseColor("#F4F1FF");
+            COLOR_MUTED = Color.parseColor("#B3ABD1");
+            COLOR_ACCENT = Color.parseColor("#C4B0FF");
+            COLOR_ACCENT2 = Color.parseColor("#9D7BFF");
+            COLOR_ON_ACCENT = Color.parseColor("#2A1A5E");
+            COLOR_ACCENT_DARK = Color.parseColor("#2E2660");
             COLOR_ERROR = Color.parseColor("#FF8A80");
-            COLOR_NAV = Color.parseColor("#14181F");
-            COLOR_PRESSED = Color.parseColor("#252B38");
-            COLOR_DISABLED = Color.parseColor("#14181F");
+            COLOR_NAV = Color.parseColor("#171331");
+            COLOR_PRESSED = Color.parseColor("#2A2450");
+            COLOR_DISABLED = Color.parseColor("#1B1736");
             COLOR_RIPPLE = Color.parseColor("#33FFFFFF");
         } else {
-            COLOR_BG = Color.parseColor("#F4F5FA");
+            COLOR_BG = Color.parseColor("#F6F3FF");
             COLOR_CARD = Color.parseColor("#FFFFFF");
-            COLOR_CARD_STROKE = Color.parseColor("#D9DEE8");
-            COLOR_TEXT = Color.parseColor("#161A22");
-            COLOR_MUTED = Color.parseColor("#5B6472");
+            COLOR_CARD_STROKE = Color.parseColor("#DDD3F7");
+            COLOR_TEXT = Color.parseColor("#1D1838");
+            COLOR_MUTED = Color.parseColor("#625A85");
             COLOR_ACCENT = Color.parseColor("#6D5DF6");
-            COLOR_ACCENT_DARK = Color.parseColor("#E7E2FF");
+            COLOR_ACCENT2 = Color.parseColor("#8B7CFF");
+            COLOR_ON_ACCENT = Color.WHITE;
+            COLOR_ACCENT_DARK = Color.parseColor("#E9E2FF");
             COLOR_ERROR = Color.parseColor("#C62828");
             COLOR_NAV = Color.parseColor("#FFFFFF");
-            COLOR_PRESSED = Color.parseColor("#E9ECF3");
-            COLOR_DISABLED = Color.parseColor("#D8DCE6");
+            COLOR_PRESSED = Color.parseColor("#EDE8FF");
+            COLOR_DISABLED = Color.parseColor("#DCD4F2");
             COLOR_RIPPLE = Color.parseColor("#22000000");
         }
+        applyDynamicColor(dark);
         Window window = getWindow();
         window.setStatusBarColor(COLOR_BG);
         window.setNavigationBarColor(COLOR_NAV);
@@ -566,6 +582,56 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
         window.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    /**
+     * Material You tanpa AndroidX (v1.9.0): Android 12+ menyediakan
+     * palet dinamis dari wallpaper lewat android.R.color.system_*.
+     * Aksen + kontainer aksen mengikuti wallpaper; latar/kartu
+     * tetap ungu lembut contoh 1 supaya kontras teks terjaga.
+     * Di bawah Android 12 fallback ungu di atas yang dipakai.
+     */
+    private void applyDynamicColor(boolean dark) {
+        if (Build.VERSION.SDK_INT < 31) return;
+        try {
+            if (dark) {
+                COLOR_ACCENT = getColor(
+                        android.R.color.system_accent1_200);
+                COLOR_ACCENT2 = getColor(
+                        android.R.color.system_accent1_300);
+                COLOR_ON_ACCENT = getColor(
+                        android.R.color.system_accent1_900);
+                COLOR_ACCENT_DARK = getColor(
+                        android.R.color.system_accent1_800);
+            } else {
+                COLOR_ACCENT = getColor(
+                        android.R.color.system_accent1_600);
+                COLOR_ACCENT2 = getColor(
+                        android.R.color.system_accent1_500);
+                COLOR_ON_ACCENT = Color.WHITE;
+                COLOR_ACCENT_DARK = getColor(
+                        android.R.color.system_accent1_100);
+            }
+        } catch (Exception ignored) {
+            // Fallback ungu tetap dipakai.
+        }
+    }
+
+    /** Warna teks tombol: redup terbaca saat nonaktif (review v1.9.0). */
+    private ColorStateList textColors(int normal) {
+        return new ColorStateList(
+                new int[][]{{-android.R.attr.state_enabled}, {}},
+                new int[]{COLOR_MUTED, normal});
+    }
+
+    /** Campur dua warna (t 0..1 ke arah b), untuk state tombol. */
+    private static int blend(int a, int b, float t) {
+        return Color.rgb(
+                Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * t),
+                Math.round(Color.green(a)
+                        + (Color.green(b) - Color.green(a)) * t),
+                Math.round(Color.blue(a)
+                        + (Color.blue(b) - Color.blue(a)) * t));
     }
 
     /**
@@ -1063,7 +1129,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                     ViewGroup.LayoutParams.MATCH_PARENT));
             cellOverlays.add(overlay);
 
-            TextView number = text("", 13, Color.WHITE);
+            TextView number = text("", 13, COLOR_ON_ACCENT);
             number.setTypeface(Typeface.DEFAULT_BOLD);
             number.setGravity(Gravity.CENTER);
             number.setPadding(dp(7), 0, dp(7), 0);
@@ -1550,8 +1616,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     private Models.MediaOption selectedOption() {
         Models.ScrapeResult result = manager.result;
         if (result == null || result.options.isEmpty()) return null;
-        int checkedId = optionGroup.getCheckedRadioButtonId();
-        int index = checkedId >= 1000 ? checkedId - 1000 : 0;
+        int index = selectedOptionIndex;
         if (index < 0 || index >= result.options.size()) index = 0;
         return result.options.get(index);
     }
@@ -2370,8 +2435,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             toast("Analisis link-nya dulu ya.");
             return;
         }
-        int checkedId = optionGroup.getCheckedRadioButtonId();
-        int index = checkedId >= 1000 ? checkedId - 1000 : 0;
+        int index = selectedOptionIndex;
         if (index < 0 || index >= result.options.size()) index = 0;
         final Models.MediaOption option = result.options.get(index);
         confirmQuotaIfNeeded(option.sizeBytes, new Runnable() {
@@ -2504,7 +2568,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         pasteButton.setEnabled(!busy);
         downloadButton.setEnabled(!busy && manager.result != null);
         downloadButton.setText(manager.downloading
-                ? "Mengunduh\u2026" : "Download");
+                ? "Mengunduh\u2026" : "Unduh Sekarang");
         int photoCount = manager.result == null
                 ? 0 : manager.result.imageOptions().size();
         downloadAllButton.setVisibility(
@@ -2519,8 +2583,8 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         // radio di tengah analisis ulang membuat tampilan berbayang
         // (hasil lama masih tampil, pilihan berubah, lalu hasil baru
         // mengganti semuanya) — terbukti di video laporan 18 Des 2026.
-        for (int i = 0; i < optionGroup.getChildCount(); i++) {
-            optionGroup.getChildAt(i).setEnabled(!busy);
+        for (Button chip : optionChips) {
+            if (chip != null) chip.setEnabled(!busy);
         }
         cancelButton.setVisibility(manager.downloading ? View.VISIBLE : View.GONE);
         cancelButton.setText(manager.queueRunning
@@ -2627,11 +2691,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         Models.ScrapeResult result = manager.result;
         rebuildingOptions = true;
         try {
-            // clearCheck + removeAllViews: tanpa clearCheck, RadioGroup
-            // masih mengingat id terpilih dari hasil sebelumnya dan
-            // radio baru bisa tampil dobel/berbayang.
-            optionGroup.clearCheck();
-            optionGroup.removeAllViews();
+            optionContainer.removeAllViews();
+            optionChips.clear();
+            selectedOptionIndex = 0;
             if (result == null) return;
             infoTitle.setText(result.title.isEmpty() ? "(tanpa judul)" : result.title);
             StringBuilder meta = new StringBuilder(result.platform);
@@ -2641,24 +2703,200 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             }
             if (!result.note.isEmpty()) meta.append("\n").append(result.note);
             infoMeta.setText(meta.toString());
+            // v1.9.0: chip-chip kecil menggantikan radio list
+            // panjang (story bisa 20 pilihan). Label + ukuran,
+            // terpilih jelas (aksen + centang), target sentuh
+            // minimal 48dp, preview mengikuti chip (v1.8.6).
+            // v1.9.1: khusus Instagram dipisah section Foto
+            // (termasuk Thumbnail) dan Video; platform lain
+            // (termasuk TikTok) tampilan lama satu aliran.
+            boolean grouped = Models.isInstagram(result.platform);
+            String source = grouped
+                    ? Models.commonOptionSource(result.options) : "";
+            optionSourceView.setText(source.isEmpty()
+                    ? "" : "Sumber: " + source);
+            optionSourceView.setVisibility(source.isEmpty()
+                    ? View.GONE : View.VISIBLE);
             for (int i = 0; i < result.options.size(); i++) {
-                RadioButton radio = new RadioButton(this);
-                radio.setSaveEnabled(false);
-                radio.setId(1000 + i);
-                radio.setText(result.options.get(i).label);
-                radio.setTextColor(COLOR_TEXT);
-                radio.setTextSize(15);
-                radio.setPadding(dp(4), dp(8), dp(4), dp(8));
-                radio.setBackgroundColor(Color.TRANSPARENT);
-                optionGroup.addView(radio);
+                optionChips.add(null);
             }
-            if (!result.options.isEmpty()) optionGroup.check(1000);
+            if (grouped) {
+                java.util.List<java.util.List<Integer>> groups =
+                        Models.instagramGroups(result.platform,
+                                result.options);
+                String[] groupNames = {"Foto & thumbnail", "Video", "Lainnya"};
+                boolean firstShown = true;
+                for (int g = 0; g < groups.size(); g++) {
+                    java.util.List<Integer> members = groups.get(g);
+                    if (members.isEmpty()) continue;
+                    TextView header = text(groupNames[g] + " ("
+                            + members.size() + ")", 14, COLOR_ACCENT);
+                    header.setTypeface(Typeface.DEFAULT_BOLD);
+                    header.setPadding(0, firstShown ? 0 : dp(14), 0, dp(8));
+                    firstShown = false;
+                    optionContainer.addView(header);
+                    ChipFlowLayout flow = new ChipFlowLayout(this);
+                    for (int index : members) {
+                        flow.addView(buildOptionChip(result, index,
+                                !source.isEmpty()));
+                    }
+                    optionContainer.addView(flow, matchWrap());
+                }
+            } else {
+                ChipFlowLayout flow = new ChipFlowLayout(this);
+                for (int i = 0; i < result.options.size(); i++) {
+                    flow.addView(buildOptionChip(result, i, false));
+                }
+                optionContainer.addView(flow, matchWrap());
+            }
+            styleOptionChips();
         } finally {
             rebuildingOptions = false;
         }
         showOptionThumbnail(result, 0);
         infoCard.requestLayout();
         infoCard.invalidate();
+    }
+
+    /** Satu chip pilihan; indeks asli opsi dipertahankan. */
+    private Button buildOptionChip(Models.ScrapeResult result,
+                                   final int index, boolean stripSource) {
+        Models.MediaOption option = result.options.get(index);
+        Button chip = new Button(this);
+        chip.setSaveEnabled(false);
+        chip.setAllCaps(false);
+        chip.setTextSize(14);
+        chip.setMinWidth(0);
+        chip.setMinimumWidth(0);
+        chip.setMinHeight(dp(48));
+        chip.setMinimumHeight(dp(48));
+        chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+        String label = chipLabel(option);
+        if (stripSource) label = Models.stripOptionSource(label);
+        chip.setTag(label);
+        chip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (rebuildingOptions || manager.isBusy()) return;
+                if (selectedOptionIndex == index) return;
+                selectedOptionIndex = index;
+                styleOptionChips();
+                stopPreview();
+                showOptionThumbnail(manager.result, index);
+            }
+        });
+        chip.setEnabled(!manager.isBusy());
+        addPressBounce(chip);
+        optionChips.set(index, chip);
+        return chip;
+    }
+
+    /** Label chip: label opsi + ukuran bila belum tertulis di label. */
+    private static String chipLabel(Models.MediaOption option) {
+        String label = option.label == null ? "" : option.label;
+        if (option.sizeBytes > 0
+                && !label.contains("MB") && !label.contains("KB")
+                && !label.contains("GB")) {
+            label = label + " \u2022 " + formatBytes(option.sizeBytes);
+        }
+        return label;
+    }
+
+    /** Gaya chip terpilih/tidak; dipanggil tiap pilihan berubah. */
+    private void styleOptionChips() {
+        for (int i = 0; i < optionChips.size(); i++) {
+            Button chip = optionChips.get(i);
+            if (chip == null) continue;
+            boolean selected = i == selectedOptionIndex;
+            String label = String.valueOf(chip.getTag());
+            chip.setText(selected ? "\u2713 " + label : label);
+            chip.setTextColor(textColors(selected ? COLOR_ON_ACCENT : COLOR_TEXT));
+            chip.setTypeface(selected
+                    ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            chip.setSelected(selected);
+            chip.setContentDescription("Pilihan unduhan: " + label
+                    + (selected ? ", terpilih" : ""));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(16));
+            if (selected) {
+                bg.setColor(COLOR_ACCENT);
+            } else {
+                bg.setColor(COLOR_BG);
+                bg.setStroke(dp(1), COLOR_CARD_STROKE);
+            }
+            StateListDrawable states = new StateListDrawable();
+            states.addState(new int[]{-android.R.attr.state_enabled},
+                    roundedBg(COLOR_DISABLED, false));
+            states.addState(new int[]{}, bg);
+            chip.setBackground(new RippleDrawable(
+                    ColorStateList.valueOf(COLOR_RIPPLE), states, null));
+        }
+    }
+
+    /**
+     * Layout chip mengalir (wrap) tanpa library: anak disusun
+     * kiri-ke-kanan, pindah baris bila tidak muat. Dipakai chip
+     * pilihan kualitas v1.9.0 menggantikan RadioGroup vertikal.
+     */
+    private final class ChipFlowLayout extends ViewGroup {
+        ChipFlowLayout(Context context) { super(context); }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int maxWidth = MeasureSpec.getSize(widthSpec)
+                    - getPaddingLeft() - getPaddingRight();
+            int gap = dp(8);
+            int x = 0;
+            int y = 0;
+            int rowHeight = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) continue;
+                measureChild(child,
+                        MeasureSpec.makeMeasureSpec(maxWidth,
+                                MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(0,
+                                MeasureSpec.UNSPECIFIED));
+                int w = child.getMeasuredWidth();
+                int h = child.getMeasuredHeight();
+                if (x > 0 && x + w > maxWidth) {
+                    x = 0;
+                    y += rowHeight + gap;
+                    rowHeight = 0;
+                }
+                x += w + gap;
+                rowHeight = Math.max(rowHeight, h);
+            }
+            int height = y + rowHeight
+                    + getPaddingTop() + getPaddingBottom();
+            setMeasuredDimension(
+                    MeasureSpec.getSize(widthSpec),
+                    resolveSize(height, heightSpec));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t,
+                                int r, int b) {
+            int maxWidth = r - l - getPaddingLeft() - getPaddingRight();
+            int gap = dp(8);
+            int x = getPaddingLeft();
+            int y = getPaddingTop();
+            int rowHeight = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) continue;
+                int w = child.getMeasuredWidth();
+                int h = child.getMeasuredHeight();
+                if (x > getPaddingLeft()
+                        && x - getPaddingLeft() + w > maxWidth) {
+                    x = getPaddingLeft();
+                    y += rowHeight + gap;
+                    rowHeight = 0;
+                }
+                child.layout(x, y, x + w, y + h);
+                x += w + gap;
+                rowHeight = Math.max(rowHeight, h);
+            }
+        }
     }
 
     /**
@@ -2733,9 +2971,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                             if (thumbCache.size() > 12) thumbCache.clear();
                             thumbCache.put(thumbUrl, bitmap);
                             // Hanya tampilkan kalau pilihan belum pindah.
-                            int checkedId = optionGroup.getCheckedRadioButtonId();
-                            int current = checkedId >= 1000
-                                    ? checkedId - 1000 : 0;
+                            int current = selectedOptionIndex;
                             Models.ScrapeResult now = manager.result;
                             if (now == result && current >= 0
                                     && current < now.options.size()
@@ -3050,6 +3286,19 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             }
             navButtons[i].setTypeface(i == tab
                     ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            navButtons[i].setSelected(i == tab);
+            navButtons[i].setContentDescription(
+                    navButtons[i].getText()
+                            + (i == tab ? ", tab terpilih" : ""));
+            // v1.9.0: tab aktif jadi pil aksen lembut ala contoh 1.
+            if (i == tab) {
+                GradientDrawable pill = new GradientDrawable();
+                pill.setCornerRadius(dp(20));
+                pill.setColor(COLOR_ACCENT_DARK);
+                navButtons[i].setBackground(pill);
+            } else {
+                navButtons[i].setBackgroundColor(Color.TRANSPARENT);
+            }
         }
         // Hanya halaman masuk yang beranimasi, dari alpha penuh
         // sebagian supaya tidak pernah ada dua halaman terlihat.
@@ -3112,15 +3361,22 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         button.setGravity(Gravity.CENTER);
         setButtonIcon(button, resId, COLOR_TEXT, false);
         button.setCompoundDrawablePadding(0);
+        // v1.9.0: tombol ikon header lingkaran kartu ala contoh 1.
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(COLOR_CARD);
+        circle.setStroke(dp(1), COLOR_CARD_STROKE);
+        button.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(COLOR_RIPPLE), circle, null));
         button.setLayoutParams(new LinearLayout.LayoutParams(
                 dp(44), dp(44)));
         return button;
     }
 
     private TextView sectionLabel(String value) {
-        TextView label = text(value, 14, COLOR_MUTED);
+        TextView label = text(value, 19, COLOR_TEXT);
         label.setTypeface(Typeface.DEFAULT_BOLD);
-        label.setPadding(0, dp(22), 0, dp(10));
+        label.setPadding(0, dp(26), 0, dp(12));
         return label;
     }
 
@@ -3214,21 +3470,45 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
     }
 
     private void buildHome(LinearLayout root) {
-        // Header ala Mori: roda gigi kiri, riwayat kanan.
+        // Header ala contoh 1 (v1.9.0): logo N gradasi ungu +
+        // judul dua warna, tombol tema + riwayat lingkaran kanan.
+        // Pengaturan tetap lewat navigasi bawah.
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        Button settingsButton = iconButton(R.drawable.ic_settings, "Pengaturan");
-        settingsButton.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showTab(2); }
-        });
-        header.addView(settingsButton);
-        TextView spacer = text("", 14, COLOR_MUTED);
-        header.addView(spacer, new LinearLayout.LayoutParams(
+        TextView logo = text("N", 26, COLOR_ON_ACCENT);
+        logo.setTypeface(Typeface.DEFAULT_BOLD);
+        logo.setGravity(Gravity.CENTER);
+        GradientDrawable logoBg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{COLOR_ACCENT2, COLOR_ACCENT});
+        logoBg.setCornerRadius(dp(16));
+        logo.setBackground(logoBg);
+        logo.setContentDescription("Logo NataScrape");
+        header.addView(logo, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setPadding(dp(12), 0, 0, 0);
+        TextView title = new TextView(this);
+        android.text.SpannableString titleText =
+                new android.text.SpannableString("NataScrape");
+        titleText.setSpan(new android.text.style.ForegroundColorSpan(
+                COLOR_TEXT), 0, 4,
+                android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        titleText.setSpan(new android.text.style.ForegroundColorSpan(
+                COLOR_ACCENT), 4, 10,
+                android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        title.setText(titleText);
+        title.setTextSize(30);
+        title.setSingleLine(true);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        titles.addView(title);
+        titles.addView(text("Simpan apa saja, dari mana saja",
+                14, COLOR_MUTED));
+        header.addView(titles, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        // v1.8.1: ganti tema langsung dari Beranda, tanpa ke
-        // Pengaturan. Ikon menunjukkan tujuan: bulan = ke Gelap,
-        // matahari = ke Terang.
+        // v1.8.1: ganti tema langsung dari Beranda. Ikon
+        // menunjukkan tujuan: bulan = ke Gelap, matahari = Terang.
         themeButton = iconButton(
                 effectiveDark ? R.drawable.ic_sun : R.drawable.ic_moon,
                 effectiveDark ? "Ganti ke tema terang"
@@ -3240,7 +3520,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         });
         LinearLayout.LayoutParams themeParams =
                 new LinearLayout.LayoutParams(dp(44), dp(44));
-        themeParams.rightMargin = dp(4);
+        themeParams.rightMargin = dp(8);
         header.addView(themeButton, themeParams);
         Button historyButton = iconButton(R.drawable.ic_history, "Riwayat");
         historyButton.setOnClickListener(new View.OnClickListener() {
@@ -3249,16 +3529,11 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         header.addView(historyButton);
         root.addView(header, matchWrap());
 
-        TextView title = text("NataScrape", 34, COLOR_TEXT);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setPadding(0, dp(14), 0, 0);
-        root.addView(title);
         TextView subtitle = text(
-                "Simpan apa saja, dari mana saja.\n"
-                        + "21 platform, scraping langsung dari HP. "
+                "21 platform, scraping langsung dari HP. "
                         + "Video YouTube pakai NataDL ya.",
-                14, COLOR_MUTED);
-        subtitle.setPadding(0, dp(4), 0, dp(18));
+                13, COLOR_MUTED);
+        subtitle.setPadding(0, dp(12), 0, dp(16));
         root.addView(subtitle);
 
         // Indikator mode tanpa riwayat (v1.8.3): selalu kelihatan di
@@ -3277,10 +3552,6 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                         ? View.VISIBLE : View.GONE);
         root.addView(noHistoryBanner, noHistoryParams);
 
-        TextView linkLabel = text("Tautan media", 13, COLOR_MUTED);
-        linkLabel.setPadding(dp(4), 0, 0, dp(6));
-        root.addView(linkLabel);
-
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -3288,7 +3559,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         inputRow.setElevation(dp(2));
         inputRow.setPadding(dp(6), dp(4), dp(6), dp(4));
         urlInput = new EditText(this);
-        urlInput.setHint("Tempel link di sini\u2026 (bisa banyak, satu per baris)");
+        urlInput.setHint("Tempel tautan di sini\u2026");
         urlInput.setHintTextColor(COLOR_MUTED);
         urlInput.setTextColor(COLOR_TEXT);
         urlInput.setTextSize(15);
@@ -3302,9 +3573,23 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         urlInput.setBackgroundColor(Color.TRANSPARENT);
         inputRow.addView(urlInput, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button clearButton = button("\u2715", false);
+        final Button clearButton = button("\u2715", false);
         clearButton.setContentDescription("Hapus link");
-        clearButton.setPadding(dp(12), dp(4), dp(12), dp(4));
+        clearButton.setMinWidth(0);
+        clearButton.setMinimumWidth(0);
+        clearButton.setMinHeight(dp(48));
+        clearButton.setPadding(dp(10), dp(4), dp(6), dp(4));
+        clearButton.setVisibility(View.GONE);
+        urlInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c,
+                    int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence c,
+                    int a, int b, int d) { }
+            @Override public void afterTextChanged(Editable e) {
+                clearButton.setVisibility(e.length() > 0
+                        ? View.VISIBLE : View.GONE);
+            }
+        });
         clearButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 urlInput.setText("");
@@ -3312,22 +3597,31 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
             }
         });
         inputRow.addView(clearButton);
-        root.addView(inputRow, matchWrap());
-
-        LinearLayout buttonRow = new LinearLayout(this);
-        buttonRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rowParams = matchWrap();
-        rowParams.topMargin = dp(12);
+        // v1.9.0: Tempel jadi chip di dalam kolom tautan ala
+        // contoh 1; Analisis selebar layar di bawahnya.
         pasteButton = button("Tempel", false);
-        setButtonIcon(pasteButton, R.drawable.ic_paste, COLOR_TEXT, false);
+        pasteButton.setMinWidth(0);
+        pasteButton.setMinimumWidth(0);
+        pasteButton.setMinHeight(dp(48));
+        pasteButton.setPadding(dp(12), dp(6), dp(12), dp(6));
+        setButtonIcon(pasteButton, R.drawable.ic_paste, COLOR_ACCENT, false);
+        pasteButton.setTextColor(textColors(COLOR_ACCENT));
         pasteButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 onPasteClicked();
             }
         });
+        inputRow.addView(pasteButton);
+        root.addView(inputRow, matchWrap());
+
+        LinearLayout buttonRow = new LinearLayout(this);
+        buttonRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowParams = matchWrap();
+        rowParams.topMargin = dp(12);
         analyzeButton = button("Analisis", true);
-        setButtonIcon(analyzeButton, R.drawable.ic_download, Color.WHITE, false);
+        setButtonIcon(analyzeButton, R.drawable.ic_download,
+                COLOR_ON_ACCENT, false);
         analyzeButton.setTextSize(17);
         analyzeButton.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -3335,12 +3629,9 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 onAnalyzeClicked();
             }
         });
-        LinearLayout.LayoutParams pasteParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        pasteParams.rightMargin = dp(8);
-        buttonRow.addView(pasteButton, pasteParams);
+        analyzeButton.setMinHeight(dp(56));
         buttonRow.addView(analyzeButton, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f));
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         analyzeSpinner = new ProgressBar(this);
         analyzeSpinner.setVisibility(View.GONE);
         LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(
@@ -3456,39 +3747,57 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
         infoCard = new LinearLayout(this);
         infoCard.setOrientation(LinearLayout.VERTICAL);
-        infoCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        infoCard.setPadding(dp(16), dp(16), dp(16), dp(16));
         infoCard.setBackground(cardBackground());
         infoCard.setElevation(dp(3));
         LinearLayout.LayoutParams cardParams = matchWrap();
         cardParams.topMargin = dp(16);
         thumbnailView = new ImageView(this);
         thumbnailView.setAdjustViewBounds(true);
-        thumbnailView.setMaxHeight(dp(220));
+        // v1.9.0: thumbnail hasil gede ala contoh 1, sudut bulat.
+        thumbnailView.setMaxHeight(dp(340));
+        thumbnailView.setMinimumHeight(dp(180));
         thumbnailView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable thumbBg = new GradientDrawable();
+        thumbBg.setCornerRadius(dp(18));
+        thumbBg.setColor(COLOR_BG);
+        thumbnailView.setBackground(thumbBg);
+        thumbnailView.setClipToOutline(true);
+        thumbnailView.setContentDescription(
+                "Pratinjau pilihan unduhan, ketuk untuk layar penuh");
         thumbnailView.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onPreviewClicked(); }
         });
         infoCard.addView(thumbnailView, matchWrap());
-        infoTitle = text("", 17, COLOR_TEXT);
+        infoTitle = text("", 19, COLOR_TEXT);
         infoTitle.setTypeface(Typeface.DEFAULT_BOLD);
         infoTitle.setPadding(0, dp(10), 0, 0);
         infoCard.addView(infoTitle);
         infoMeta = text("", 14, COLOR_MUTED);
         infoMeta.setPadding(0, dp(4), 0, dp(6));
         infoCard.addView(infoMeta);
-        optionGroup = new RadioGroup(this);
-        optionGroup.setOrientation(RadioGroup.VERTICAL);
-        optionGroup.setOnCheckedChangeListener(
-                new RadioGroup.OnCheckedChangeListener() {
-                    @Override
-                    public void onCheckedChanged(RadioGroup group, int checkedId) {
-                        if (rebuildingOptions) return;
-                        stopPreview();
-                        int index = checkedId >= 1000 ? checkedId - 1000 : 0;
-                        showOptionThumbnail(manager.result, index);
-                    }
-                });
-        infoCard.addView(optionGroup);
+        LinearLayout chipHeader = new LinearLayout(this);
+        chipHeader.setOrientation(LinearLayout.HORIZONTAL);
+        chipHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams chipHeaderParams = matchWrap();
+        chipHeaderParams.topMargin = dp(10);
+        chipHeaderParams.bottomMargin = dp(10);
+        TextView chipLabelView = text("Pilih jenis unduhan", 15, COLOR_TEXT);
+        chipLabelView.setTypeface(Typeface.DEFAULT_BOLD);
+        chipHeader.addView(chipLabelView, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView analyzedView = text("\u2713 Berhasil dianalisis",
+                13, COLOR_ACCENT);
+        analyzedView.setTypeface(Typeface.DEFAULT_BOLD);
+        chipHeader.addView(analyzedView);
+        infoCard.addView(chipHeader, chipHeaderParams);
+        optionSourceView = text("", 12, COLOR_MUTED);
+        optionSourceView.setVisibility(View.GONE);
+        optionSourceView.setPadding(0, 0, 0, dp(8));
+        infoCard.addView(optionSourceView);
+        optionContainer = new LinearLayout(this);
+        optionContainer.setOrientation(LinearLayout.VERTICAL);
+        infoCard.addView(optionContainer, matchWrap());
         previewView = new VideoView(this);
         previewView.setVisibility(View.GONE);
         previewView.setBackgroundColor(Color.BLACK);
@@ -3522,13 +3831,16 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         infoCard.addView(previewRow, previewRowParams);
         root.addView(infoCard, cardParams);
 
-        downloadButton = button("Download", true);
+        downloadButton = button("Unduh Sekarang", true);
         downloadButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 onDownloadClicked();
             }
         });
+        downloadButton.setTextSize(17);
+        downloadButton.setTypeface(Typeface.DEFAULT_BOLD);
+        downloadButton.setMinHeight(dp(56));
         LinearLayout.LayoutParams downloadParams = matchWrap();
         downloadParams.topMargin = dp(16);
         root.addView(downloadButton, downloadParams);
@@ -3603,7 +3915,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         logParams.topMargin = dp(12);
         root.addView(copyLogButton, logParams);
 
-        root.addView(sectionLabel("Platform Didukung"));
+        root.addView(sectionLabel("Platform"));
         buildPlatformGrid(root);
 
         TextView footer = text(
@@ -3615,44 +3927,51 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         root.addView(footer);
     }
 
-    /** Grid kartu platform 2 kolom ala Mori, ikon inisial generik. */
+    /**
+     * Grid platform 4 kolom (v1.9.1): ikon digambar sendiri di
+     * Canvas menyerupai logo tiap layanan (PlatformIconView),
+     * bukan aset unduhan. Nama di bawah ikon, ubin kecil rapi.
+     */
     private void buildPlatformGrid(LinearLayout root) {
         String[][] platforms = {
-                {"TT", "TikTok"}, {"IG", "Instagram"},
-                {"Th", "Threads"}, {"Sp", "Spotify"},
-                {"X", "X / Twitter"}, {"FB", "Facebook"},
-                {"Pin", "Pinterest"}, {"Rd", "Reddit"},
-                {"SC", "SoundCloud"}, {"BC", "Bandcamp"},
-                {"Bi", "Bilibili"}, {"Dy", "Douyin"},
-                {"RN", "RedNote"}, {"Px", "Pixiv"},
-                {"TB", "TeraBox"}, {"MF", "MediaFire"},
-                {"Sf", "Sfile"}, {"Pd", "Pixeldrain"},
-                {"Cb", "Catbox"}, {"GD", "Google Drive"},
-                {"YT", "YouTube audio"},
+                {"tiktok", "TikTok"}, {"instagram", "Instagram"},
+                {"threads", "Threads"}, {"spotify", "Spotify"},
+                {"x", "X / Twitter"}, {"facebook", "Facebook"},
+                {"pinterest", "Pinterest"}, {"reddit", "Reddit"},
+                {"soundcloud", "SoundCloud"}, {"bandcamp", "Bandcamp"},
+                {"bilibili", "Bilibili"}, {"douyin", "Douyin"},
+                {"rednote", "RedNote"}, {"pixiv", "Pixiv"},
+                {"terabox", "TeraBox"}, {"mediafire", "MediaFire"},
+                {"sfile", "Sfile"}, {"pixeldrain", "Pixeldrain"},
+                {"catbox", "Catbox"}, {"drive", "Google Drive"},
+                {"youtube", "YT Audio"},
         };
-        for (int i = 0; i < platforms.length; i += 2) {
+        for (int i = 0; i < platforms.length; i += 4) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rowParams = matchWrap();
             rowParams.bottomMargin = dp(8);
-            for (int j = i; j < Math.min(i + 2, platforms.length); j++) {
+            for (int j = i; j < Math.min(i + 4, platforms.length); j++) {
                 final String name = platforms[j][1];
                 LinearLayout card = new LinearLayout(this);
-                card.setOrientation(LinearLayout.HORIZONTAL);
-                card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setPadding(dp(12), dp(12), dp(12), dp(12));
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setGravity(Gravity.CENTER_HORIZONTAL);
+                card.setPadding(dp(4), dp(10), dp(4), dp(8));
                 card.setBackground(rippleBackground(cardBackground()));
                 card.setElevation(dp(2));
-                TextView icon = text(platforms[j][0], 14, COLOR_ACCENT);
-                icon.setTypeface(Typeface.DEFAULT_BOLD);
-                icon.setGravity(Gravity.CENTER);
-                icon.setBackground(roundedBg(COLOR_ACCENT_DARK, false));
-                icon.setPadding(dp(8), dp(6), dp(8), dp(6));
-                icon.setMinWidth(dp(40));
-                card.addView(icon);
-                TextView label = text(name, 15, COLOR_TEXT);
+                card.setContentDescription(
+                        ("YT Audio".equals(name) ? "YouTube audio" : name)
+                                + " didukung, ketuk untuk tempel link");
+                card.addView(new PlatformIconView(this, platforms[j][0]),
+                        new LinearLayout.LayoutParams(dp(44), dp(44)));
+                TextView label = text(name, 11, COLOR_TEXT);
                 label.setTypeface(Typeface.DEFAULT_BOLD);
-                label.setPadding(dp(10), 0, 0, 0);
+                label.setGravity(Gravity.CENTER);
+                label.setPadding(0, dp(6), 0, 0);
+                label.setMaxLines(1);
+                label.setImportantForAccessibility(
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 card.addView(label);
                 card.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -3665,14 +3984,19 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
                 LinearLayout.LayoutParams cardParams =
                         new LinearLayout.LayoutParams(
                                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (j == i && i + 1 < platforms.length) {
+                if (j < i + 3) {
                     cardParams.rightMargin = dp(8);
                 }
                 row.addView(card, cardParams);
             }
-            if (platforms.length % 2 == 1 && i == platforms.length - 1) {
-                row.addView(new TextView(this), new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            // Baris terakhir (1 ubin) tetap selebar 1/4: spacer sisa.
+            int inRow = Math.min(4, platforms.length - i);
+            for (int k = inRow; k < 4; k++) {
+                LinearLayout.LayoutParams spacerParams =
+                        new LinearLayout.LayoutParams(
+                                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (k < 3) spacerParams.rightMargin = dp(8);
+                row.addView(new View(this), spacerParams);
             }
             root.addView(row, rowParams);
         }
@@ -4280,14 +4604,14 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         button.setText(label);
         button.setTextSize(15);
         button.setAllCaps(false);
-        button.setTextColor(primary ? Color.WHITE : COLOR_TEXT);
+        button.setTextColor(textColors(primary ? COLOR_ON_ACCENT : COLOR_TEXT));
         // Umpan balik sentuh jelas: ripple + warna berubah saat
         // ditekan, dan redup saat nonaktif (mis. tombol Analisis
         // selama analisis berjalan).
         int normal = primary ? COLOR_ACCENT : COLOR_CARD;
-        int pressed = primary ? Color.parseColor("#6F5EF0")
+        int pressed = primary ? blend(COLOR_ACCENT, COLOR_ACCENT2, 0.6f)
                 : COLOR_PRESSED;
-        int disabled = primary ? Color.parseColor("#4A4468")
+        int disabled = primary ? blend(COLOR_ACCENT, COLOR_BG, 0.65f)
                 : COLOR_DISABLED;
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed},
@@ -4308,13 +4632,12 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
         GradientDrawable bg;
         if (primary && color == COLOR_ACCENT) {
             bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{Color.parseColor("#8B7CFF"),
-                            Color.parseColor("#5E8BFF")});
+                    new int[]{COLOR_ACCENT, COLOR_ACCENT2});
         } else {
             bg = new GradientDrawable();
             bg.setColor(color);
         }
-        bg.setCornerRadius(dp(16));
+        bg.setCornerRadius(dp(18));
         if (!primary) bg.setStroke(dp(1), COLOR_CARD_STROKE);
         return bg;
     }
@@ -4328,7 +4651,7 @@ public class MainActivity extends Activity implements DownloadManager.Listener {
 
     private GradientDrawable cardBackground() {
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(18));
+        bg.setCornerRadius(dp(22));
         bg.setColor(COLOR_CARD);
         bg.setStroke(dp(1), COLOR_CARD_STROKE);
         return bg;

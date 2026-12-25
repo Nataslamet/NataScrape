@@ -21,13 +21,15 @@ diimplementasikan ulang secara orisinal di Java, bukan menyalin kode
 Node-nya. Untuk video YouTube, pakai NataDL (berbasis yt-dlp);
 NataScrape hanya menyediakan YouTube **audio saja** via pihak ketiga.
 
-- Package: `com.nata.scraper`, versi 1.8.6 (versionCode 32)
+- Package: `com.nata.scraper`, versi 1.9.1 (versionCode 34)
 - minSdk 26 (Android 8), targetSdk 34, APK universal (murni Java,
-  tanpa native library, ukuran 177.685 byte / ±174 KB)
+  tanpa native library, ukuran 194.069 byte / ±190 KB)
 - **Download:** [GitHub Releases](https://github.com/Nataslamet/NataScrape/releases)
   — SHA-256 + fingerprint sertifikat ada di catatan tiap rilis dan
   [SECURITY.md](SECURITY.md); privasi di [PRIVACY.md](PRIVACY.md)
-- UI Bahasa Indonesia, tema Terang/Gelap/Ikuti sistem
+- UI Bahasa Indonesia, tema Terang/Gelap/Ikuti sistem, gaya
+  Material You ungu (v1.9.0): aksen dinamis mengikuti wallpaper
+  di Android 12+ tanpa AndroidX, fallback ungu lembut
 - Tanpa dependensi eksternal: hanya framework Android + `org.json` bawaan
 
 ## Platform yang didukung
@@ -284,6 +286,26 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
     tersimpan seperti biasa, dan unduhan yang sedang jalan
     mengikuti keadaan saklar saat unduhan itu dimulai.
 
+33. **UI Material You ungu (v1.9.0)** — gaya contoh 1 pilihan
+    Nata: header logo N gradasi + judul dua warna, tombol tema/
+    riwayat lingkaran, chip Tempel di dalam kolom tautan,
+    tombol Analisis selebar layar, thumbnail hasil gede sudut
+    bulat, pilihan kualitas jadi chip-chip kecil yang bisa
+    diketuk (label + ukuran, terpilih beraksen + centang,
+    preview kartu mengikuti chip) menggantikan radio list
+    panjang, tab aktif jadi pil aksen. Aksen
+    mengikuti wallpaper (dynamic color Android 12+ lewat
+    `android.R.color.system_*`, tanpa AndroidX); di bawahnya
+    fallback ungu lembut. Semua fungsi lama dipertahankan.
+34. **Grid Platform berikon + kelompok IG (v1.9.1)** — judul
+    "Platform", grid 4 kolom, ikon 21 platform digambar
+    sendiri di Canvas menyerupai logo tiap layanan (bukan
+    aset unduhan). Khusus Instagram pilihan dipisah section
+    Foto & thumbnail dan Video, sumber ditulis sekali;
+    TikTok/platform lain satu aliran. Keterangan watermark
+    TikTok jujur per jalur (klaim TikWM/SSSTik dilabeli
+    klaim, jalur langsung/FreeAPI/Cobalt belum terverifikasi).
+
 ## Cara pakai
 
 1. Install `NataScrape-v1.8.3.apk` dari [Releases](https://github.com/Nataslamet/NataScrape/releases) (izinkan "install aplikasi tidak
@@ -291,7 +313,7 @@ Krakenfiles Turnstile). Bilibili.tv juga belum didukung.
 2. Copy link video/foto/lagu, buka NataScrape lalu ketuk Analisis
    pada banner clipboard, atau Share → NataScrape, atau widget
    Tempel & Analisis di layar utama.
-3. Tekan **Analisis**, pilih kualitas/format, tekan **Download**.
+3. Tekan **Analisis**, pilih kualitas/format, tekan **Unduh Sekarang**.
 4. Boleh pindah aplikasi / matikan layar; progress ada di notifikasi.
 5. Hasilnya ada di galeri (video/foto) atau pemutar musik (audio),
    folder `NataScrape` (atau folder pilihanmu).

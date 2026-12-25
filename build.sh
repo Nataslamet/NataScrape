@@ -32,8 +32,8 @@ if [ "${1:-}" = "--gradle" ]; then
   GRADLE=./gradlew
   [ -x "$GRADLE" ] || GRADLE=gradle
   "$GRADLE" --no-daemon assembleRelease "$@"
-  cp app/build/outputs/apk/release/app-release.apk ./NataScrape-v1.8.6.apk
-  ls -lh ./NataScrape-v1.8.6.apk
+  cp app/build/outputs/apk/release/app-release.apk ./NataScrape-v1.9.1.apk
+  ls -lh ./NataScrape-v1.9.1.apk
   exit 0
 fi
 
@@ -65,8 +65,8 @@ echo "== aapt2 compile + link =="
   --java build/gen \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 32 \
-  --version-name 1.8.6
+  --version-code 34 \
+  --version-name 1.9.1
 
 echo "== javac =="
 find build/gen app/src/main/java -name "*.java" > build/sources.txt
@@ -102,6 +102,6 @@ echo "== verifikasi =="
 # menolak APK dengan resources.arsc Deflate saat install.
 python3 -c "import zipfile,sys; z=zipfile.ZipFile('build/NataScrape-signed.apk'); i=z.getinfo('resources.arsc'); sys.exit(0 if i.compress_type==zipfile.ZIP_STORED else 'resources.arsc tidak Stored!')" && echo "resources.arsc Stored OK"
 "$AAPT2" dump badging build/NataScrape-signed.apk | head -n 8
-cp build/NataScrape-signed.apk ./NataScrape-v1.8.6.apk
-ls -lh ./NataScrape-v1.8.6.apk
+cp build/NataScrape-signed.apk ./NataScrape-v1.9.1.apk
+ls -lh ./NataScrape-v1.9.1.apk
 echo "BUILD OK"
